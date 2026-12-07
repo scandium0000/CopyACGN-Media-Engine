@@ -1,0 +1,201 @@
+name: Unpack CME M2 Update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cme-m2-update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    name: Apply and validate M2-A input streams
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify update archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2-update.zip"
+          test -f "$ZIP_PATH" || {
+            echo "ERROR: $ZIP_PATH was not found in the repository root."
+            exit 1
+          }
+          test -f CMakeLists.txt
+          test -f src/cme.cpp
+          test -f README.md
+          test -f LICENSE
+
+      - name: Safely extract M2 update
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2-update.zip"
+          EXTRACT_DIR="$RUNNER_TEMP/cme-m2-extract"
+          mkdir -p "$EXTRACT_DIR"
+
+          python3 - "$ZIP_PATH" "$EXTRACT_DIR" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import stat
+          import sys
+          import zipfile
+
+          archive_path = Path(sys.argv[1])
+          destination = Path(sys.argv[2]).resolve()
+          max_files = 100
+          max_uncompressed_bytes = 25 * 1024 * 1024
+
+          with zipfile.ZipFile(archive_path, "r") as archive:
+              members = archive.infolist()
+              if not members or len(members) > max_files:
+                  raise SystemExit("ERROR: Empty archive or too many entries.")
+
+              seen = set()
+              total_size = 0
+              for member in members:
+                  name = member.filename
+                  path = PurePosixPath(name)
+                  mode = member.external_attr >> 16
+                  normalized = path.as_posix().rstrip("/")
+
+                  if (path.is_absolute() or ".." in path.parts or
+                          "\\" in name or not path.parts or
+                          path.parts[0] != "cme-m2"):
+                      raise SystemExit(f"ERROR: Unsafe or unexpected archive path: {name}")
+                  if ".git" in path.parts or ".github" in path.parts:
+                      raise SystemExit(f"ERROR: Repository metadata/workflows are not accepted: {name}")
+                  if normalized in seen:
+                      raise SystemExit(f"ERROR: Duplicate archive path: {name}")
+                  seen.add(normalized)
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"ERROR: Symlinks are not allowed: {name}")
+                  file_type = stat.S_IFMT(mode)
+                  if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
+                      raise SystemExit(f"ERROR: Special files are not allowed: {name}")
+                  total_size += member.file_size
+                  if total_size > max_uncompressed_bytes:
+                      raise SystemExit("ERROR: Archive expands beyond the 25 MiB safety limit.")
+
+              archive.extractall(destination)
+          PY
+
+          SOURCE_DIR="$EXTRACT_DIR/cme-m2"
+          for required in \
+            CMakeLists.txt \
+            README.md \
+            include/cme/cme.h \
+            src/input.cpp \
+            src/internal/diagnostics.hpp \
+            docs/M2_INPUT_STREAMS.md \
+            tests/test_input.cpp \
+            tests/test_input_c.c; do
+            if [[ ! -f "$SOURCE_DIR/$required" ]]; then
+              echo "ERROR: Update archive is missing $required"
+              exit 1
+            fi
+          done
+
+          python3 - "$SOURCE_DIR" "$GITHUB_WORKSPACE" <<'PY'
+          from pathlib import Path
+          import shutil
+          import sys
+
+          source = Path(sys.argv[1]).resolve()
+          destination = Path(sys.argv[2]).resolve()
+          shutil.copytree(source, destination, dirs_exist_ok=True)
+          PY
+
+      - name: Apply additive changes to the existing C ABI implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+
+          path = Path("src/cme.cpp")
+          source = path.read_text(encoding="utf-8")
+
+          def replace_exactly_once(old: str, new: str, label: str) -> None:
+              global source
+              count = source.count(old)
+              if count == 1:
+                  source = source.replace(old, new, 1)
+              elif count == 0 and new in source:
+                  return  # Idempotent when rerun against an already-patched tree.
+              else:
+                  raise SystemExit(f"ERROR: Expected exactly one {label} anchor; found {count}.")
+
+          diagnostic_anchor = "} // namespace\n\nstruct cme_buffer {"
+          diagnostic_insert = """} // namespace
+
+          namespace cme::internal {
+          void clear_diagnostic() noexcept {
+              ::clear_error();
+          }
+          cme_status set_diagnostic(const cme_status status, const char* message) noexcept {
+              return ::fail(status, message);
+          }
+          } // namespace cme::internal
+
+          struct cme_buffer {"""
+          replace_exactly_once(diagnostic_anchor, diagnostic_insert, "diagnostic bridge")
+          replace_exactly_once(
+              '#include "internal/checked_math.hpp"',
+              '#include "internal/checked_math.hpp"\n#include "internal/diagnostics.hpp"',
+              "diagnostics header include",
+          )
+
+          replace_exactly_once(
+              '        case CME_STATUS_INTERNAL_ERROR: return "internal error";\n        default: return "unknown status";',
+              '        case CME_STATUS_INTERNAL_ERROR: return "internal error";\n'
+              '        case CME_STATUS_IO_ERROR: return "I/O error";\n'
+              '        case CME_STATUS_CANCELLED: return "cancelled";\n'
+              '        case CME_STATUS_WOULD_BLOCK: return "would block";\n'
+              '        default: return "unknown status";',
+              "status string additions",
+          )
+          replace_exactly_once('    return "0.2.0";', '    return "0.3.0";', "library version string")
+          path.write_text(source, encoding="utf-8", newline="\n")
+          PY
+
+      - name: Configure, build, and test M2 update before committing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCME_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Commit updated source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2-update.zip"
+          git rm -f --ignore-unmatch "$ZIP_PATH"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A -- \
+            CMakeLists.txt README.md \
+            docs/ARCHITECTURE.md docs/ROADMAP.md docs/M1_CORE_PRIMITIVES.md docs/M2_INPUT_STREAMS.md \
+            include/cme/cme.h src/cme.cpp src/input.cpp src/internal/checked_math.hpp src/internal/diagnostics.hpp \
+            tests/test_version.cpp tests/test_c_api.c tests/test_input.cpp tests/test_input_c.c
+
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "No M2 source changes to commit."
+            exit 0
+          fi
+
+          git commit -m "feat: add CME M2 input stream foundation"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
