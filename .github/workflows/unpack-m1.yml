@@ -1,0 +1,134 @@
+name: Unpack CME M1 Update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cme-m1-update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    name: Apply and commit M1 source update
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify update archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m1-update.zip"
+          test -f "$ZIP_PATH" || {
+            echo "ERROR: $ZIP_PATH was not found in the repository root."
+            exit 1
+          }
+          test -f CMakeLists.txt
+          test -f README.md
+          test -f LICENSE
+
+      - name: Safely extract and apply update
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m1-update.zip"
+          EXTRACT_DIR="$RUNNER_TEMP/cme-m1-extract"
+          mkdir -p "$EXTRACT_DIR"
+
+          python3 - "$ZIP_PATH" "$EXTRACT_DIR" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import stat
+          import sys
+          import zipfile
+
+          archive_path = Path(sys.argv[1])
+          destination = Path(sys.argv[2]).resolve()
+          max_files = 100
+          max_uncompressed_bytes = 25 * 1024 * 1024
+
+          with zipfile.ZipFile(archive_path, "r") as archive:
+              members = archive.infolist()
+              if not members or len(members) > max_files:
+                  raise SystemExit("ERROR: Empty archive or too many entries.")
+
+              seen = set()
+              total_size = 0
+              for member in members:
+                  name = member.filename
+                  path = PurePosixPath(name)
+                  mode = member.external_attr >> 16
+                  normalized = path.as_posix().rstrip("/")
+
+                  if (path.is_absolute() or ".." in path.parts or
+                          "\\" in name or not path.parts or
+                          path.parts[0] != "cme-m1"):
+                      raise SystemExit(f"ERROR: Unsafe or unexpected archive path: {name}")
+                  if ".git" in path.parts or ".github" in path.parts:
+                      raise SystemExit(f"ERROR: Repository metadata/workflows are not accepted: {name}")
+                  if normalized in seen:
+                      raise SystemExit(f"ERROR: Duplicate archive path: {name}")
+                  seen.add(normalized)
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"ERROR: Symlinks are not allowed: {name}")
+                  file_type = stat.S_IFMT(mode)
+                  if file_type not in (0, stat.S_IFREG, stat.S_IFDIR):
+                      raise SystemExit(f"ERROR: Special files are not allowed: {name}")
+                  total_size += member.file_size
+                  if total_size > max_uncompressed_bytes:
+                      raise SystemExit("ERROR: Archive expands beyond the 25 MiB safety limit.")
+
+              archive.extractall(destination)
+          PY
+
+          SOURCE_DIR="$EXTRACT_DIR/cme-m1"
+          for required in \
+            CMakeLists.txt \
+            include/cme/cme.h \
+            src/cme.cpp \
+            docs/M1_CORE_PRIMITIVES.md; do
+            if [[ ! -f "$SOURCE_DIR/$required" ]]; then
+              echo "ERROR: Update archive is missing $required"
+              exit 1
+            fi
+          done
+
+          python3 - "$SOURCE_DIR" "$GITHUB_WORKSPACE" <<'PY'
+          from pathlib import Path
+          import shutil
+          import sys
+
+          source = Path(sys.argv[1]).resolve()
+          destination = Path(sys.argv[2]).resolve()
+          shutil.copytree(source, destination, dirs_exist_ok=True)
+          PY
+
+      - name: Commit updated source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m1-update.zip"
+          git rm -f --ignore-unmatch "$ZIP_PATH"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A -- \
+            .gitignore CMakeLists.txt README.md \
+            docs/ARCHITECTURE.md docs/ROADMAP.md docs/M1_CORE_PRIMITIVES.md \
+            include/cme/cme.h src/cme.cpp src/internal \
+            tests fuzz
+
+          if git diff --cached --quiet; then
+            echo "No M1 source changes to commit."
+            exit 0
+          fi
+
+          git commit -m "feat: add CME M1 core primitives"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
