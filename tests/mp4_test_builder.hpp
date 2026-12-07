@@ -101,11 +101,26 @@ inline Bytes container(uint32_t type, const std::vector<Bytes>& children) {
     for (const auto& child : children) payload.insert(payload.end(), child.begin(), child.end());
     return box(type, payload);
 }
+inline Bytes url_data_reference(uint32_t flags = 1U, const Bytes& location = {}) {
+    return box(CME_MP4_FOURCC('u','r','l',' '), fullbox(0U, flags, location));
+}
+inline Bytes dref(const std::vector<Bytes>& entries) {
+    Bytes body;
+    put32(body, static_cast<uint32_t>(entries.size()));
+    for (const auto& entry : entries) body.insert(body.end(), entry.begin(), entry.end());
+    return box(CME_MP4_FOURCC('d','r','e','f'), fullbox(0U, 0U, body));
+}
+inline Bytes dinf(const std::vector<Bytes>& entries = {url_data_reference()}) {
+    return container(CME_MP4_FOURCC('d','i','n','f'), {dref(entries)});
+}
 inline Bytes trak(const Bytes& track_header, const Bytes& media_header, const Bytes& handler,
-                  const Bytes& sample_table = {}) {
+                  const Bytes& sample_table = {}, const Bytes& data_info = dinf()) {
     std::vector<Bytes> mdia_children{media_header, handler};
     if (!sample_table.empty()) {
-        mdia_children.push_back(container(CME_MP4_FOURCC('m','i','n','f'), {sample_table}));
+        std::vector<Bytes> minf_children;
+        if (!data_info.empty()) minf_children.push_back(data_info);
+        minf_children.push_back(sample_table);
+        mdia_children.push_back(container(CME_MP4_FOURCC('m','i','n','f'), minf_children));
     }
     return container(CME_MP4_FOURCC('t','r','a','k'),
         {track_header, container(CME_MP4_FOURCC('m','d','i','a'), mdia_children)});

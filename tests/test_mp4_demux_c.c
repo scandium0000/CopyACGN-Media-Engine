@@ -38,6 +38,14 @@ static void write_hdlr(writer* w) {
     const size_t start = begin_box(w,CME_MP4_FOURCC('h','d','l','r'));
     fullbox(w); put32(w,0U); put32(w,CME_MP4_FOURCC('v','i','d','e')); zeros(w,13U); end_box(w,start);
 }
+static void write_dinf(writer* w) {
+    const size_t dinf = begin_box(w,CME_MP4_FOURCC('d','i','n','f'));
+    const size_t dref = begin_box(w,CME_MP4_FOURCC('d','r','e','f'));
+    fullbox(w); put32(w,1U);
+    const size_t url = begin_box(w,CME_MP4_FOURCC('u','r','l',' '));
+    put32(w,1U); /* version 0, self-contained flag */
+    end_box(w,url); end_box(w,dref); end_box(w,dinf);
+}
 static void write_stbl(writer* w) {
     const size_t stbl = begin_box(w,CME_MP4_FOURCC('s','t','b','l'));
     size_t start = begin_box(w,CME_MP4_FOURCC('s','t','s','d'));
@@ -66,7 +74,7 @@ int main(void) {
     const size_t mdia = begin_box(&w,CME_MP4_FOURCC('m','d','i','a'));
     write_mdhd(&w); write_hdlr(&w);
     const size_t minf = begin_box(&w,CME_MP4_FOURCC('m','i','n','f'));
-    write_stbl(&w); end_box(&w,minf); end_box(&w,mdia); end_box(&w,trak); end_box(&w,moov);
+    write_dinf(&w); write_stbl(&w); end_box(&w,minf); end_box(&w,mdia); end_box(&w,trak); end_box(&w,moov);
 
     cme_input* input = 0;
     if (cme_input_open_memory(w.bytes,w.position,&input) != CME_STATUS_OK) return 1;
