@@ -1,0 +1,159 @@
+name: Unpack CME M2-B Update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cme-m2b-update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    name: Apply and validate M2-B ISO BMFF Box parser
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify update archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2b-update.zip"
+          test -f "$ZIP_PATH"
+          test -f CMakeLists.txt
+          test -f src/cme.cpp
+          test -f README.md
+          test -f LICENSE
+
+      - name: Safely extract M2-B update
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2b-update.zip"
+          EXTRACT_DIR="$RUNNER_TEMP/cme-m2b-extract"
+          mkdir -p "$EXTRACT_DIR"
+
+          python3 - "$ZIP_PATH" "$EXTRACT_DIR" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import stat
+          import sys
+          import zipfile
+
+          archive_path = Path(sys.argv[1])
+          destination = Path(sys.argv[2]).resolve()
+          max_files = 100
+          max_uncompressed_bytes = 25 * 1024 * 1024
+
+          with zipfile.ZipFile(archive_path, "r") as archive:
+              members = archive.infolist()
+              if not members or len(members) > max_files:
+                  raise SystemExit("ERROR: Empty archive or too many entries.")
+              seen = set()
+              total_size = 0
+              for member in members:
+                  name = member.filename
+                  path = PurePosixPath(name)
+                  mode = member.external_attr >> 16
+                  normalized = path.as_posix().rstrip("/")
+                  if (path.is_absolute() or ".." in path.parts or "\\" in name or
+                          not path.parts or path.parts[0] != "cme-m2b"):
+                      raise SystemExit(f"ERROR: Unsafe or unexpected archive path: {name}")
+                  if ".git" in path.parts or ".github" in path.parts:
+                      raise SystemExit(f"ERROR: Repository metadata/workflows are not accepted: {name}")
+                  if normalized in seen:
+                      raise SystemExit(f"ERROR: Duplicate archive path: {name}")
+                  seen.add(normalized)
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"ERROR: Symlinks are not allowed: {name}")
+                  if stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR):
+                      raise SystemExit(f"ERROR: Special files are not allowed: {name}")
+                  total_size += member.file_size
+                  if total_size > max_uncompressed_bytes:
+                      raise SystemExit("ERROR: Archive expands beyond the 25 MiB limit.")
+              archive.extractall(destination)
+
+          source = destination / "cme-m2b"
+          required = [
+              "README.md", "docs/ARCHITECTURE.md", "docs/ROADMAP.md",
+              "docs/M2B_ISOBMFF_BOXES.md", "include/cme/mp4.h", "src/mp4.cpp",
+              "tests/test_mp4.cpp", "tests/test_mp4_c_api.c"
+          ]
+          for item in required:
+              if not (source / item).is_file():
+                  raise SystemExit(f"ERROR: Update archive is missing {item}")
+          import shutil
+          shutil.copytree(source, Path.cwd(), dirs_exist_ok=True)
+          PY
+
+      - name: Apply additive CMake and version updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+
+          def replace_once(path: str, old: str, new: str, label: str) -> None:
+              p = Path(path)
+              text = p.read_text(encoding="utf-8")
+              count = text.count(old)
+              if count == 1:
+                  text = text.replace(old, new, 1)
+              elif count == 0 and new in text:
+                  return
+              else:
+                  raise SystemExit(f"ERROR: Expected one {label} anchor; found {count}.")
+              p.write_text(text, encoding="utf-8", newline="\n")
+
+          replace_once("CMakeLists.txt", "VERSION 0.3.0", "VERSION 0.4.0", "project version")
+          replace_once("CMakeLists.txt", "    src/input.cpp\n", "    src/input.cpp\n    src/mp4.cpp\n", "MP4 source registration")
+          replace_once(
+              "CMakeLists.txt",
+              "    add_test(NAME cme.input_c_api COMMAND cme_test_input_c)\nendif()",
+              "    add_test(NAME cme.input_c_api COMMAND cme_test_input_c)\n\n"
+              "    add_executable(cme_test_mp4 tests/test_mp4.cpp)\n"
+              "    target_compile_features(cme_test_mp4 PRIVATE cxx_std_20)\n"
+              "    target_link_libraries(cme_test_mp4 PRIVATE CME::Core)\n"
+              "    add_test(NAME cme.mp4 COMMAND cme_test_mp4)\n\n"
+              "    add_executable(cme_test_mp4_c_api tests/test_mp4_c_api.c)\n"
+              "    set_target_properties(cme_test_mp4_c_api PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES LINKER_LANGUAGE CXX)\n"
+              "    target_link_libraries(cme_test_mp4_c_api PRIVATE CME::Core)\n"
+              "    add_test(NAME cme.mp4_c_api COMMAND cme_test_mp4_c_api)\nendif()",
+              "MP4 test registration")
+          replace_once("include/cme/cme.h", "#define CME_VERSION_MINOR 3u", "#define CME_VERSION_MINOR 4u", "public version minor")
+          replace_once("src/cme.cpp", 'return "0.3.0";', 'return "0.4.0";', "version string")
+          PY
+
+      - name: Configure, build, and test before committing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCME_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Commit M2-B source and synchronized documentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2b-update.zip"
+          git rm -f --ignore-unmatch "$ZIP_PATH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- CMakeLists.txt README.md \
+            docs/ARCHITECTURE.md docs/ROADMAP.md docs/M2B_ISOBMFF_BOXES.md \
+            include/cme/cme.h include/cme/mp4.h src/cme.cpp src/mp4.cpp \
+            tests/test_mp4.cpp tests/test_mp4_c_api.c
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "No M2-B changes to commit."
+            exit 0
+          fi
+          git commit -m "feat: add initial ISO BMFF box parser"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
