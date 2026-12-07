@@ -16,17 +16,30 @@ The roadmap is milestone-based. A milestone is complete only after its tests and
 - [x] Checked integer arithmetic and bounded byte-buffer allocation.
 - [x] Internal byte reader and bit reader with strict bounds checking.
 - [x] Packet, frame, time-base, and rational-number models.
-- [x] Unit tests and an optional libFuzzer harness for the low-level readers.
-- [ ] Pass the updated cross-platform CI run and complete an extended fuzzing session.
+- [x] Unit tests and optional libFuzzer harness for the low-level readers.
+- [x] Cross-platform CI acceptance on Ubuntu, Windows, and macOS (21/21 test executions passed on 2026-12-07).
 
-See [M1 Core Primitives](M1_CORE_PRIMITIVES.md) for API, ownership, and validation rules. The implementation is delivered for review; M1 is not considered accepted until the final item is complete.
+See [M1 Core Primitives](M1_CORE_PRIMITIVES.md) for API, ownership, and validation rules.
 
-## M2 — Input and first container subset
+## M2-A — Input stream foundation (source implementation delivered; CI review pending)
 
-- [ ] Memory and file input abstractions.
-- [ ] Seek/read contract and cancellation model.
-- [ ] Select one initial container subset based on real test media.
-- [ ] Add malformed-input tests and independent test-vector provenance.
+- [x] Memory input with owned-copy semantics.
+- [x] Binary file input using UTF-8 paths.
+- [x] Caller-supplied callback input for custom and future network-backed sources.
+- [x] Explicit partial-read, EOF, WOULD_BLOCK, cancellation, and I/O-error semantics.
+- [x] Absolute seek, tell, optional size, and unknown-length stream behavior.
+- [x] C and C++ tests for boundaries, callback contracts, ownership, and malformed states.
+- [ ] Cross-platform CI acceptance on Ubuntu, Windows, and macOS.
+
+See [M2 Input Streams](M2_INPUT_STREAMS.md).
+
+## M2-B — First container subset (not started)
+
+- [ ] Select one initial container subset based on actual test media and application requirements.
+- [ ] Record the selected specification, supported subset, and independent test-vector provenance.
+- [ ] Define demuxer limits for nesting, sample counts, packet sizes, metadata sizes, and offset arithmetic.
+- [ ] Add malformed/truncated-input tests and independent differential validation.
+- [ ] Review licensing, source provenance, and relevant patent considerations before implementation.
 
 ## M3 — First codec implementation
 

@@ -37,10 +37,31 @@ int main(void) {
         return 5;
     }
 
-    if (strcmp(cme_get_version_string(), "0.2.0") != 0) {
+    if (strcmp(cme_get_version_string(), "0.3.0") != 0) {
         cme_buffer_destroy(buffer);
         return 6;
     }
+    if (cme_get_abi_version() != 2u ||
+        strcmp(cme_status_string(CME_STATUS_IO_ERROR), "I/O error") != 0) {
+        cme_buffer_destroy(buffer);
+        return 7;
+    }
     cme_buffer_destroy(buffer);
+
+    {
+        const uint8_t memory[] = {1, 2, 3};
+        cme_input* input = 0;
+        uint8_t output[3] = {0, 0, 0};
+        uint64_t count = 0;
+        if (cme_input_open_memory(memory, sizeof(memory), &input) != CME_STATUS_OK || input == 0) {
+            return 8;
+        }
+        if (cme_input_read(input, output, sizeof(output), &count) != CME_STATUS_OK ||
+            count != sizeof(memory) || memcmp(memory, output, sizeof(memory)) != 0) {
+            cme_input_destroy(input);
+            return 9;
+        }
+        cme_input_destroy(input);
+    }
     return 0;
 }

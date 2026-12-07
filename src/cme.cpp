@@ -1,6 +1,7 @@
 #include "cme/cme.h"
 
 #include "internal/checked_math.hpp"
+#include "internal/diagnostics.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -90,6 +91,15 @@ bool valid_duration(const cme_timestamp duration) noexcept {
 
 } // namespace
 
+namespace cme::internal {
+void clear_diagnostic() noexcept {
+    ::clear_error();
+}
+cme_status set_diagnostic(const cme_status status, const char* message) noexcept {
+    return ::fail(status, message);
+}
+} // namespace cme::internal
+
 struct cme_buffer {
     std::unique_ptr<std::uint8_t[]> storage;
     std::uint64_t size{0U};
@@ -131,7 +141,7 @@ extern "C" CME_API cme_version cme_get_version(void) {
 
 extern "C" CME_API const char* cme_get_version_string(void) {
     clear_error();
-    return "0.2.0";
+    return "0.3.0";
 }
 
 extern "C" CME_API std::uint32_t cme_get_abi_version(void) {
@@ -152,6 +162,9 @@ extern "C" CME_API const char* cme_status_string(const cme_status status) {
         case CME_STATUS_BITSTREAM_ERROR: return "invalid bitstream";
         case CME_STATUS_UNSUPPORTED: return "unsupported operation";
         case CME_STATUS_INTERNAL_ERROR: return "internal error";
+        case CME_STATUS_IO_ERROR: return "I/O error";
+        case CME_STATUS_CANCELLED: return "cancelled";
+        case CME_STATUS_WOULD_BLOCK: return "would block";
         default: return "unknown status";
     }
 }

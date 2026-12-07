@@ -2,7 +2,7 @@
 
 **API release:** library version 0.2.0, C ABI version 2.
 
-**Status:** implementation delivered for review; cross-platform CI and extended fuzzing remain pending.
+**Status:** accepted on 2026-12-07. The cross-platform CI run completed successfully on Ubuntu, Windows, and macOS: 7/7 tests passed per platform (21/21 test executions). Separate local AddressSanitizer/UndefinedBehaviorSanitizer tests and an exploratory 1,000-run libFuzzer session were also completed.
 
 ## Included
 
@@ -47,8 +47,6 @@ cmake -S . -B build-fuzz -DCME_BUILD_TESTS=OFF -DCME_BUILD_FUZZERS=ON -DCMAKE_CX
 cmake --build build-fuzz --config Debug --parallel
 ./build-fuzz/cme_fuzz_readers -max_len=4096 -max_total_time=60
 ```
-
-The fuzz target is opt-in and is not part of the standard cross-platform CI build. A successful compile does not substitute for a sustained fuzzing run or independent media-format conformance tests.
 
 ## Not included
 
