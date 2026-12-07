@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CopyACGNMediaEngine
-    VERSION 0.4.0
+    VERSION 0.6.0
     DESCRIPTION "Standalone media engine for CopyACGN and other applications"
     LANGUAGES C CXX
 )
@@ -13,6 +13,9 @@ add_library(cme_core SHARED
     src/cme.cpp
     src/input.cpp
     src/mp4.cpp
+    src/mp4_movie.cpp
+    src/mp4_metadata.cpp
+    src/mp4_demux.cpp
 )
 
 add_library(CME::Core ALIAS cme_core)
@@ -106,6 +109,26 @@ if(CME_BUILD_TESTS)
     set_target_properties(cme_test_mp4_c_api PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES LINKER_LANGUAGE CXX)
     target_link_libraries(cme_test_mp4_c_api PRIVATE CME::Core)
     add_test(NAME cme.mp4_c_api COMMAND cme_test_mp4_c_api)
+
+    add_executable(cme_test_mp4_metadata tests/test_mp4_metadata.cpp)
+    target_compile_features(cme_test_mp4_metadata PRIVATE cxx_std_20)
+    target_link_libraries(cme_test_mp4_metadata PRIVATE CME::Core)
+    add_test(NAME cme.mp4_metadata COMMAND cme_test_mp4_metadata)
+
+    add_executable(cme_test_mp4_metadata_c tests/test_mp4_metadata_c.c)
+    set_target_properties(cme_test_mp4_metadata_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES LINKER_LANGUAGE CXX)
+    target_link_libraries(cme_test_mp4_metadata_c PRIVATE CME::Core)
+    add_test(NAME cme.mp4_metadata_c_api COMMAND cme_test_mp4_metadata_c)
+
+    add_executable(cme_test_mp4_demux tests/test_mp4_demux.cpp)
+    target_compile_features(cme_test_mp4_demux PRIVATE cxx_std_20)
+    target_link_libraries(cme_test_mp4_demux PRIVATE CME::Core)
+    add_test(NAME cme.mp4_demux COMMAND cme_test_mp4_demux)
+
+    add_executable(cme_test_mp4_demux_c tests/test_mp4_demux_c.c)
+    set_target_properties(cme_test_mp4_demux_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES LINKER_LANGUAGE CXX)
+    target_link_libraries(cme_test_mp4_demux_c PRIVATE CME::Core)
+    add_test(NAME cme.mp4_demux_c_api COMMAND cme_test_mp4_demux_c)
 endif()
 
 if(CME_BUILD_FUZZERS)

@@ -1,25 +1,29 @@
 # CopyACGN Media Engine (CME)
 
-**Standalone Apache-2.0 media-engine project.** The M0 repository foundation, M1 core primitives, and M2-A input-stream foundation are complete. M2-A passed the Ubuntu, Windows, and macOS CI matrix on 2026-12-07 (9/9 tests per platform; 27/27 test executions). M2-B now introduces the first ISO Base Media File Format (ISOBMFF/MP4) top-level Box parser.
+**Standalone Apache-2.0 media-engine project.** Library version 0.6.0, C ABI version 2. M0, M1, M2-A, and M2-B are complete. M2-C Movie/Track metadata and M2-D Sample Table/Packet boundary parsing are implemented together and have passed local validation; GitHub cross-platform CI acceptance is pending.
 
 ## Current implementation
 
 - C-compatible public API and C++20 shared library.
-- Error/status diagnostics, checked integer arithmetic, bounded byte buffers, rational timestamps, packet/frame descriptors.
-- Memory, UTF-8 path file, and callback-backed input streams.
-- ISO BMFF top-level Box enumeration for seekable inputs with a known size.
-- 32-bit box sizes, 64-bit extended sizes, and size-zero boxes extending to EOF.
-- `ftyp` major brand, minor version, and up to 32 compatible brands.
-- Configurable maximum top-level box count and box size.
-- Bounds checks for truncated headers, invalid sizes, overrun, and configured limits.
+- Error/status diagnostics, checked integer arithmetic, bounded byte buffers, rational timestamps, and Packet/Frame descriptors.
+- Memory, UTF-8 path file, and callback-backed Input streams.
+- ISO BMFF top-level Box enumeration, ordinary and extended sizes, size-zero Boxes, and `ftyp` metadata.
+- Movie and Track metadata from `mvhd`, `tkhd`, `mdhd`, and `hdlr`, including FullBox versions 0 and 1.
+- Sample Tables `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`.
+- Bounded Sample/Chunk expansion, `mdat` range validation, raw-media-timeline PTS/DTS, and compressed Packet reads into caller-owned `cme_buffer` objects.
+- Independent limits for Boxes, nesting, metadata bytes, Tracks, Samples, Chunks, Sample Descriptions, `mdat` Boxes, and Packet size.
 
-## M2-B scope and limitations
+## Scope and limitations
 
-This is a **Box-structure parser, not a complete MP4 demuxer**. It does not yet parse `moov` children, tracks, sample tables, fragmented MP4 fragments, edit lists, encryption, codec configuration, or media packets. It does not decode audio or video. Only seekable inputs with a known size are accepted. The parser borrows the `cme_input` handle; keep it alive and do not use or reposition it independently while the parser exists.
+CME is not yet a complete MP4 demuxer or media player. Fragmented MP4, `stz2`, `stss`, edit lists, external Data Reference resolution, codec-configuration parsing, decoding, synchronization, rendering, and playback are not implemented. Packet timestamps use the raw media timeline. Packet flags do not infer keyframe status.
+
+Top-level M2-B enumeration and M2-C/M2-D opens borrow Input under their documented contracts. Metadata and Demux objects own their parsed results but never own Input. Movie/Demux open and Packet reads restore the original Input cursor; callers must not perform concurrent cursor operations on the same handle.
+
+CME has no FFmpeg, GStreamer, VLC/libVLC, or mpv runtime dependency. Copyright licensing and codec/container patent considerations are reviewed separately; Apache-2.0 does not grant patent clearance for every media format or codec.
 
 ## Build and test
 
-Requirements: CMake 3.24+ and a C++20 compiler.
+Requirements: CMake 3.24+, a C++20 compiler, and a C11 compiler for API compatibility tests.
 
 ```bash
 cmake -S . -B build -DCME_BUILD_TESTS=ON
@@ -27,25 +31,31 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
+The joint milestone contains 15 CTest targets, including pure C11 Metadata and Demux API tests. Local GCC Release testing and ASan/UBSan validation pass 15/15. Ubuntu, Windows, and macOS GitHub Actions results must be reviewed separately before formal acceptance.
+
 ## Repository structure
 
 ```text
 include/cme/       Public C ABI headers
 src/               C++20 implementation
-src/internal/      Internal checked readers and arithmetic
+src/internal/      Internal checked readers, arithmetic, and Movie model
 tests/             C and C++ tests
 fuzz/              Optional libFuzzer targets
 docs/              Architecture, milestone, and policy documents
 ```
 
-CME has no FFmpeg, GStreamer, VLC/libVLC, or mpv runtime dependency. Copyright licensing and codec/container patent considerations are reviewed separately; Apache-2.0 does not grant patent clearance for every media format or codec.
+Milestone details:
+
+- `docs/M2B_ISOBMFF_BOXES.md`
+- `docs/M2C_MOVIE_TRACK_METADATA.md`
+- `docs/M2D_SAMPLE_TABLES_AND_PACKETS.md`
 
 ---
 
 ## 项目简介
 
-CopyACGN Media Engine（CME）是一个独立开发的音视频引擎项目，采用 Apache License 2.0。M0 仓库基础、M1 核心原语和 M2-A 输入流基础设施均已完成；M2-A 已通过 Ubuntu、Windows、macOS 三平台 CI（每个平台 9/9 项测试通过，共 27 次测试执行）。
+CopyACGN Media Engine（CME）是一个独立开发的 Apache-2.0 音视频基础设施项目。当前联合版本为 0.6.0，C ABI 保持版本 2。
 
-当前 M2-B 开始实现 ISO BMFF（MP4）容器的顶层 Box 解析，包括普通长度、64 位扩展长度、延伸至文件末尾的 Box，以及 `ftyp` 品牌信息。**这还不是完整 MP4 解复用器**：尚未解析 `moov` 内部轨道/样本表，也没有音视频解码或播放能力。当前解析器要求输入支持 seek、tell 和已知文件长度。
+本次增量实现包括 M2-C 的 Movie/Track 元数据，以及 M2-D 的 Sample Table、样本边界、DTS/PTS 和压缩 Packet 读取。旧有 M1、M2-A、M2-B 功能保持兼容，所有可变长度表和 Packet 都有独立资源上限。
 
-项目不依赖 FFmpeg、GStreamer、VLC/libVLC 或 mpv 等 GPL/LGPL 运行时组件。许可证合规与媒体格式/编码专利审查是两个独立问题，Apache-2.0 不代表自动获得所有媒体专利许可。
+目前仍不支持 Fragmented MP4、Edit List、外部 Data Reference、关键帧表、编码配置解析、解码或播放。15 个本地 CTest 目标和 15 个 ASan/UBSan 测试执行均已通过，但这不等同于三平台 CI 验收；正式验收仍以 GitHub Actions 的真实结果为准。
