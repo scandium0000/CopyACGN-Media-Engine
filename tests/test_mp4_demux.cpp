@@ -19,11 +19,12 @@ cme_mp4_demux_options demux_limits() {
     value.max_top_level_boxes = 100U; value.max_packet_size = 1024U * 1024U;
     return value;
 }
-Bytes make_track(const Bytes& stbl, uint32_t handler = CME_MP4_FOURCC('v','i','d','e'), uint32_t id = 1U) {
-    return trak(tkhd(0U, id, 1000U, 0U, 0U), mdhd(0U, 1000U, 1000U), hdlr(handler), stbl);
+Bytes make_track(const Bytes& stbl, uint32_t handler = CME_MP4_FOURCC('v','i','d','e'), uint32_t id = 1U,
+                 const Bytes& data_info = dinf()) {
+    return trak(tkhd(0U, id, 1000U, 0U, 0U), mdhd(0U, 1000U, 1000U), hdlr(handler), stbl, data_info);
 }
-Bytes make_file(const Bytes& media, const Bytes& stbl) {
-    return file_with_mdat(media, moov(mvhd(0U, 1000U, 1000U), {make_track(stbl)}));
+Bytes make_file(const Bytes& media, const Bytes& stbl, const Bytes& data_info = dinf()) {
+    return file_with_mdat(media, moov(mvhd(0U, 1000U, 1000U), {make_track(stbl, CME_MP4_FOURCC('v','i','d','e'), 1U, data_info)}));
 }
 cme_status open_file(const Bytes& bytes, uint64_t moov_offset,
                      const cme_mp4_metadata_options* metadata = nullptr,
@@ -42,9 +43,10 @@ cme_status open_file(const Bytes& bytes, uint64_t moov_offset,
     cme_input_destroy(input);
     return status;
 }
-cme_status expect_table(const Bytes& stbl, const cme_mp4_demux_options* options = nullptr) {
+cme_status expect_table(const Bytes& stbl, const cme_mp4_demux_options* options = nullptr,
+                        const Bytes& data_info = dinf()) {
     const Bytes media(16, 0x5AU);
-    return open_file(make_file(media, stbl), media.size() + 8U, nullptr, options);
+    return open_file(make_file(media, stbl, data_info), media.size() + 8U, nullptr, options);
 }
 
 bool stco_ctts_and_packets() {
@@ -168,6 +170,75 @@ bool invalid_descriptions_offsets_and_duplicates() {
     return true;
 }
 
+bool self_contained_data_references() {
+    const Bytes stbl = sample_table(stsd(CME_MP4_FOURCC('a','v','c','1'),78U,2U),stts({{1U,10U}}),{},
+        stsc({{1U,1U,1U}}),stsz(0U,{1U}),chunk_offsets(false,{8U}));
+    const Bytes references = dinf({url_data_reference(),url_data_reference()});
+    const Bytes media(16,0x5AU);
+    cme_mp4_demux* demux = nullptr;
+    CHECK(open_file(make_file(media,stbl,references),media.size()+8U,nullptr,nullptr,&demux) == CME_STATUS_OK);
+    cme_mp4_sample_info sample{};
+    CHECK(cme_mp4_demux_get_sample_info(demux,0U,0U,&sample) == CME_STATUS_OK);
+    CHECK(sample.data_reference_index == 2U && sample.offset == 8U && sample.size == 1U);
+    cme_mp4_demux_destroy(demux);
+    return true;
+}
+
+bool invalid_data_references() {
+    const Bytes valid_description = stsd(CME_MP4_FOURCC('a','v','c','1'),78U);
+    const Bytes stbl = sample_table(valid_description,stts({{1U,10U}}),{},
+        stsc({{1U,1U,1U}}),stsz(0U,{1U}),chunk_offsets(false,{8U}));
+    CHECK(expect_table(stbl,nullptr,{}) == CME_STATUS_BITSTREAM_ERROR);
+    CHECK(expect_table(stbl,nullptr,container(CME_MP4_FOURCC('d','i','n','f'),{})) == CME_STATUS_BITSTREAM_ERROR);
+    CHECK(expect_table(stbl,nullptr,dinf({url_data_reference(0U)})) == CME_STATUS_UNSUPPORTED);
+    CHECK(expect_table(stbl,nullptr,dinf({box(CME_MP4_FOURCC('u','r','n',' '),fullbox(0U,0U,{}))})) == CME_STATUS_UNSUPPORTED);
+
+    const Bytes bad_index = sample_table(stsd(CME_MP4_FOURCC('a','v','c','1'),78U,2U),stts({{1U,10U}}),{},
+        stsc({{1U,1U,1U}}),stsz(0U,{1U}),chunk_offsets(false,{8U}));
+    CHECK(expect_table(bad_index) == CME_STATUS_BITSTREAM_ERROR);
+    CHECK(expect_table(stbl,nullptr,dinf({})) == CME_STATUS_BITSTREAM_ERROR);
+
+    Bytes duplicate_dinf = dinf();
+    const Bytes second_dinf = dinf();
+    duplicate_dinf.insert(duplicate_dinf.end(),second_dinf.begin(),second_dinf.end());
+    CHECK(expect_table(stbl,nullptr,duplicate_dinf) == CME_STATUS_BITSTREAM_ERROR);
+    CHECK(expect_table(stbl,nullptr,container(CME_MP4_FOURCC('d','i','n','f'),{dref({url_data_reference()}),dref({url_data_reference()})})) == CME_STATUS_BITSTREAM_ERROR);
+
+    Bytes fewer = dref({url_data_reference()});
+    fewer[15] = 2U;
+    CHECK(expect_table(stbl,nullptr,container(CME_MP4_FOURCC('d','i','n','f'),{fewer})) == CME_STATUS_BITSTREAM_ERROR);
+    Bytes more = dref({url_data_reference()});
+    more[15] = 0U;
+    CHECK(expect_table(stbl,nullptr,container(CME_MP4_FOURCC('d','i','n','f'),{more})) == CME_STATUS_BITSTREAM_ERROR);
+
+    CHECK(expect_table(stbl,nullptr,dinf({url_data_reference(1U,{0U})})) == CME_STATUS_BITSTREAM_ERROR);
+    CHECK(expect_table(stbl,nullptr,dinf({box(CME_MP4_FOURCC('u','r','l',' '),{})})) == CME_STATUS_BITSTREAM_ERROR);
+    Bytes dref_version = dref({url_data_reference()});
+    dref_version[8] = 1U;
+    CHECK(expect_table(stbl,nullptr,container(CME_MP4_FOURCC('d','i','n','f'),{dref_version})) == CME_STATUS_UNSUPPORTED);
+    Bytes url_version = url_data_reference();
+    url_version[8] = 1U;
+    CHECK(expect_table(stbl,nullptr,dinf({url_version})) == CME_STATUS_UNSUPPORTED);
+    return true;
+}
+
+bool forged_moov_descriptors() {
+    const Bytes media(16,0x5AU);
+    const Bytes stbl = sample_table(stsd(CME_MP4_FOURCC('a','v','c','1'),78U),stts({{1U,10U}}),{},
+        stsc({{1U,1U,1U}}),stsz(0U,{1U}),chunk_offsets(false,{8U}));
+    const Bytes valid = make_file(media,stbl);
+    const uint64_t moov_offset = media.size()+8U;
+    CHECK(open_file(valid,moov_offset+8U) == CME_STATUS_INVALID_ARGUMENT);
+
+    Bytes wrong_type = box(CME_MP4_FOURCC('m','d','a','t'),media);
+    const Bytes wrong_box = box(CME_MP4_FOURCC('f','r','e','e'),{1U,2U,3U,4U});
+    const Bytes movie = moov(mvhd(0U,1000U,1000U),{make_track(stbl)});
+    wrong_type.insert(wrong_type.end(),wrong_box.begin(),wrong_box.end());
+    wrong_type.insert(wrong_type.end(),movie.begin(),movie.end());
+    CHECK(open_file(wrong_type,media.size()+8U) == CME_STATUS_INVALID_ARGUMENT);
+    return true;
+}
+
 bool sample_resource_limits() {
     const Bytes media(16,1U);
     const Bytes three = sample_table(stsd(CME_MP4_FOURCC('a','v','c','1'),78U),stts({{3U,10U}}),{},
@@ -194,6 +265,9 @@ bool sample_resource_limits() {
     Bytes tracks = file_with_mdat(media,moov(mvhd(0U,1000U,1000U),{
         make_track(one,CME_MP4_FOURCC('v','i','d','e'),1U),make_track(one,CME_MP4_FOURCC('v','i','d','e'),2U)}));
     CHECK(open_file(tracks,media.size()+8U,nullptr,&options) == CME_STATUS_BUFFER_LIMIT_EXCEEDED);
+
+    options = demux_limits(); options.max_sample_descriptions = 1U;
+    CHECK(expect_table(one,&options,dinf({url_data_reference(),url_data_reference()})) == CME_STATUS_BUFFER_LIMIT_EXCEEDED);
 
     options = demux_limits(); options.max_top_level_boxes = 1U;
     CHECK(open_file(make_file(media,one),media.size()+8U,nullptr,&options) == CME_STATUS_BUFFER_LIMIT_EXCEEDED);
@@ -253,6 +327,9 @@ int main() {
         {"uniform_sizes_and_empty_tracks",uniform_sizes_and_empty_tracks},
         {"inconsistent_tables",inconsistent_tables},
         {"invalid_descriptions_offsets_and_duplicates",invalid_descriptions_offsets_and_duplicates},
+        {"self_contained_data_references",self_contained_data_references},
+        {"invalid_data_references",invalid_data_references},
+        {"forged_moov_descriptors",forged_moov_descriptors},
         {"sample_resource_limits",sample_resource_limits},
         {"packet_failures_and_queries",packet_failures_and_queries}
     };
