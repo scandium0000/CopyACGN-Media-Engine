@@ -220,6 +220,24 @@ bool descriptor_and_queries() {
     return true;
 }
 
+bool forged_moov_descriptors() {
+    const Bytes movie = good_moov();
+    Bytes wrong_type = box(CME_MP4_FOURCC('f','r','e','e'), {1U,2U,3U,4U});
+    wrong_type.insert(wrong_type.end(), movie.begin(), movie.end());
+    CHECK(open_status(wrong_type) == CME_STATUS_INVALID_ARGUMENT);
+
+    cme_input* input = nullptr;
+    CHECK(cme_input_open_memory(movie.data(), movie.size(), &input) == CME_STATUS_OK);
+    const cme_mp4_box nested = descriptor(movie, 8U);
+    cme_mp4_movie* result = nullptr;
+    CHECK(cme_mp4_movie_open(input, &nested, nullptr, &result) == CME_STATUS_INVALID_ARGUMENT);
+    CHECK(result == nullptr);
+    uint64_t position = 99U;
+    CHECK(cme_input_tell(input, &position) == CME_STATUS_OK && position == 0U);
+    cme_input_destroy(input);
+    return true;
+}
+
 struct CallbackState {
     const Bytes* bytes{};
     uint64_t position{0U};
@@ -280,7 +298,8 @@ int main() {
         {"duplicate_and_missing_fields", duplicate_and_missing_fields}, {"invalid_track_and_timescale", invalid_track_and_timescale},
         {"truncated_and_unknown_versions", truncated_and_unknown_versions}, {"reserved_language_fields", reserved_language_fields},
         {"nested_box_boundaries", nested_box_boundaries}, {"resource_limits", resource_limits},
-        {"descriptor_and_queries", descriptor_and_queries}, {"callback_capabilities_and_restore", callback_capabilities_and_restore}
+        {"descriptor_and_queries", descriptor_and_queries}, {"forged_moov_descriptors", forged_moov_descriptors},
+        {"callback_capabilities_and_restore", callback_capabilities_and_restore}
     };
     for (const auto& test : tests) {
         if (!test.second()) { std::printf("FAILED: %s\n", test.first); return 1; }
