@@ -184,11 +184,17 @@ struct SampleTables {
     std::vector<uint32_t> sample_sizes;
     std::vector<uint64_t> chunk_offsets;
 };
+struct DataReference {
+    bool self_contained{false};
+};
 struct TrackBuild {
     Mp4TrackData data;
     bool saw_tkhd{false};
     bool saw_mdhd{false};
     bool saw_hdlr{false};
+    bool saw_dinf{false};
+    bool has_dref{false};
+    std::vector<DataReference> data_references;
     SampleTables tables;
 };
 
@@ -210,10 +216,8 @@ public:
     cme_status run(const cme_mp4_box& moov, Mp4MovieData& out_movie) {
         cme_status status = validate_moov(moov);
         if (status != CME_STATUS_OK) return status;
-        if (parse_samples_) {
-            status = scan_top_level(moov);
-            if (status != CME_STATUS_OK) return status;
-        }
+        status = scan_top_level(moov);
+        if (status != CME_STATUS_OK) return status;
         status = parse_moov(moov);
         if (status != CME_STATUS_OK) return status;
         if (!saw_mvhd_) return fail(CME_STATUS_BITSTREAM_ERROR, "moov is missing mvhd");
@@ -340,7 +344,7 @@ private:
             const cme_status status = read_box(cursor, file_size_, box);
             if (status != CME_STATUS_OK) return status;
             ++top_level_boxes_seen_;
-            if (box.type == CME_MP4_FOURCC('m','d','a','t')) {
+            if (parse_samples_ && box.type == CME_MP4_FOURCC('m','d','a','t')) {
                 if (mdats_.size() >= demux_limits_.max_mdat_boxes) {
                     return fail(CME_STATUS_BUFFER_LIMIT_EXCEEDED, "mdat Box count limit exceeded");
                 }
@@ -696,6 +700,66 @@ private:
         return CME_STATUS_OK;
     }
 
+    cme_status parse_dref(const BoxView& box, TrackBuild& track) {
+        if (box.payload_size < 8U) return fail(CME_STATUS_BITSTREAM_ERROR, "truncated dref payload");
+        std::array<uint8_t, 8> header{};
+        cme_status status = read_exact_at(input_, box.payload_offset, header.data(), header.size());
+        if (status != CME_STATUS_OK) return status;
+        if (header[0] != 0U) return fail(CME_STATUS_UNSUPPORTED, "unsupported dref FullBox version");
+        const uint32_t count = read_u32(header.data() + 4U);
+        if (count > demux_limits_.max_sample_descriptions) {
+            return fail(CME_STATUS_BUFFER_LIMIT_EXCEEDED, "data reference count limit exceeded");
+        }
+
+        std::vector<DataReference> references;
+        references.reserve(count);
+        uint64_t cursor = box.payload_offset + 8U;
+        for (uint32_t index = 0U; index < count; ++index) {
+            if (cursor >= box.end) return fail(CME_STATUS_BITSTREAM_ERROR, "dref has fewer entries than declared");
+            BoxView entry;
+            status = next_nested(cursor, box.end, entry);
+            if (status != CME_STATUS_OK) return status;
+            if (entry.type != CME_MP4_FOURCC('u','r','l',' ')) {
+                return fail(CME_STATUS_UNSUPPORTED, "only url data references are supported");
+            }
+            if (entry.payload_size < 4U) return fail(CME_STATUS_BITSTREAM_ERROR, "truncated url data reference");
+            std::array<uint8_t, 4> fullbox{};
+            status = read_exact_at(input_, entry.payload_offset, fullbox.data(), fullbox.size());
+            if (status != CME_STATUS_OK) return status;
+            if (fullbox[0] != 0U) return fail(CME_STATUS_UNSUPPORTED, "unsupported url FullBox version");
+            const uint32_t flags = read_u32(fullbox.data()) & 0x00FFFFFFU;
+            if (flags != 1U) {
+                return fail(CME_STATUS_UNSUPPORTED, "external MP4 data references are not supported");
+            }
+            if (entry.payload_size != 4U) {
+                return fail(CME_STATUS_BITSTREAM_ERROR, "self-contained url data reference has unexpected payload");
+            }
+            references.push_back({true});
+        }
+        if (cursor != box.end) return fail(CME_STATUS_BITSTREAM_ERROR, "dref has more entries than declared");
+        track.data_references = std::move(references);
+        track.has_dref = true;
+        return CME_STATUS_OK;
+    }
+
+    cme_status parse_dinf(const BoxView& box, TrackBuild& track, const uint32_t depth) {
+        const cme_status depth_status = ensure_depth(depth);
+        if (depth_status != CME_STATUS_OK) return depth_status;
+        uint64_t cursor = box.payload_offset;
+        while (cursor < box.end) {
+            BoxView child;
+            const cme_status status = next_nested(cursor, box.end, child);
+            if (status != CME_STATUS_OK) return status;
+            if (child.type == CME_MP4_FOURCC('d','r','e','f')) {
+                if (track.has_dref) return fail(CME_STATUS_BITSTREAM_ERROR, "duplicate dref Box");
+                const cme_status dref_status = parse_dref(child, track);
+                if (dref_status != CME_STATUS_OK) return dref_status;
+            }
+        }
+        track.saw_dinf = true;
+        return CME_STATUS_OK;
+    }
+
     cme_status parse_minf(const BoxView& box, TrackBuild& track, const uint32_t depth) {
         const cme_status depth_status = ensure_depth(depth);
         if (depth_status != CME_STATUS_OK) return depth_status;
@@ -708,6 +772,10 @@ private:
                 if (track.tables.present) return fail(CME_STATUS_BITSTREAM_ERROR, "duplicate stbl Box");
                 const cme_status stbl_status = parse_stbl(child, track, depth + 1U);
                 if (stbl_status != CME_STATUS_OK) return stbl_status;
+            } else if (child.type == CME_MP4_FOURCC('d','i','n','f')) {
+                if (track.saw_dinf) return fail(CME_STATUS_BITSTREAM_ERROR, "duplicate dinf Box");
+                const cme_status dinf_status = parse_dinf(child, track, depth + 1U);
+                if (dinf_status != CME_STATUS_OK) return dinf_status;
             }
         }
         return CME_STATUS_OK;
@@ -808,7 +876,16 @@ private:
             (!tables.has_stco && !tables.has_co64)) {
             return fail(CME_STATUS_BITSTREAM_ERROR, "stbl is missing a required sample table");
         }
+        if (!track.saw_dinf || !track.has_dref) {
+            return fail(CME_STATUS_BITSTREAM_ERROR, "sample tables require dinf with dref");
+        }
         for (const auto& description : tables.descriptions) {
+            if (description.data_reference_index > track.data_references.size()) {
+                return fail(CME_STATUS_BITSTREAM_ERROR, "sample description references an invalid data reference");
+            }
+            if (!track.data_references[description.data_reference_index - 1U].self_contained) {
+                return fail(CME_STATUS_UNSUPPORTED, "external MP4 data references are not supported");
+            }
             const bool visual = track.data.info.handler_type == CME_MP4_FOURCC('v','i','d','e');
             const bool audio = track.data.info.handler_type == CME_MP4_FOURCC('s','o','u','n');
             if ((visual && description.size < 78U) || (audio && description.size < 36U)) {
