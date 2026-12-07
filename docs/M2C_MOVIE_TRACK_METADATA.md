@@ -4,13 +4,13 @@
 
 **C ABI version:** 2 (additive API; existing ABI values are unchanged)
 
-**Status:** implementation and local validation complete; cross-platform CI acceptance pending
+**Status:** initial joint implementation passed GitHub Actions Run #23 on all three desktop platforms; current `moov`-verification hardening passes local Release and ASan/UBSan testing, with CI for the current revision pending
 
 No standalone 0.5.0 package was produced. The M2-C API is first delivered together with M2-D in library version 0.6.0.
 
 ## Scope
 
-M2-C descends from a validated top-level `moov` descriptor into the Movie and Track metadata hierarchy:
+M2-C scans the actual top-level input structure, requires the caller's descriptor to match the complete header, size, payload, and position of a real top-level `moov`, and then descends into the Movie and Track metadata hierarchy:
 
 - `mvhd`: version, flags, movie timescale, and 32-bit or 64-bit duration.
 - `trak`: bounded enumeration with non-zero, Movie-unique Track IDs.
@@ -66,6 +66,6 @@ Open saves the original cursor and restores it on success and failure. Restorati
 
 ## Validation
 
-The C++ and pure C11 tests cover both FullBox versions, multiple Video/Audio/unknown-handler Tracks, large durations, fixed-point dimensions, packed language, unknown Boxes, missing and duplicate fields, invalid Track IDs, zero timescales, reserved fields, truncation, invalid sizes, parent overrun, arithmetic overflow, every metadata resource limit, invalid descriptors, query failures, unavailable Input capabilities, and cursor-restoration failure.
+The C++ and pure C11 tests cover both FullBox versions, multiple Video/Audio/unknown-handler Tracks, large durations, fixed-point dimensions, packed language, unknown Boxes, missing and duplicate fields, invalid Track IDs, zero timescales, reserved fields, truncation, invalid sizes, parent overrun, arithmetic overflow, every metadata resource limit, invalid descriptors, forged descriptors naming a non-`moov` or nested Box, query failures, unavailable Input capabilities, and cursor-restoration failure. The real-media test also opens an independently generated two-Track MP4 through the public Metadata API.
 
-M2-C is locally implemented and tested, but it is not formally accepted until the GitHub Ubuntu, Windows, and macOS jobs have passed and been reviewed.
+Local Release and ASan/UBSan validation pass 16/16 for the current tree. GitHub Actions Run #23 passed 15/15 on each of Ubuntu, Windows, and macOS for the initial joint implementation; that result does not cover the current hardening revision, whose CI run is pending.

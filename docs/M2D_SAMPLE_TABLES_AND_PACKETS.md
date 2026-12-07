@@ -4,12 +4,13 @@
 
 **C ABI version:** 2 (additive API; existing ABI values are unchanged)
 
-**Status:** implementation and local validation complete; cross-platform CI acceptance pending
+**Status:** initial joint implementation passed GitHub Actions Run #23 on all three desktop platforms; current Data Reference and real-media hardening passes local Release and ASan/UBSan testing, with CI for the current revision pending
 
 ## Scope
 
-M2-D extends the bounded M2-C parser through `trak/mdia/minf/stbl` and implements:
+M2-D extends the bounded M2-C parser through `trak/mdia/minf` and implements:
 
+- `dinf`/`dref`: bounded Data Reference enumeration and association with each `stsd` entry. Only version-0 `url ` entries with flags `1` (self-contained) and no location payload are accepted. External URLs, URNs, other entry types, and unsupported FullBox versions return `CME_STATUS_UNSUPPORTED`; external data is never read as local `mdat` bytes.
 - `stsd`: bounded Sample Description enumeration, entry FourCC, and `data_reference_index`. Generic SampleEntry size is checked; Video and Audio entries require their respective fixed prefixes.
 - `stts`: decoding-time runs and per-sample duration.
 - `ctts`: optional version 0 unsigned and version 1 signed composition offsets.
@@ -22,7 +23,7 @@ The parser validates that every generated Sample belongs to the declared tables,
 
 `stz2`, fragmented MP4, edit lists, codec configuration decoding, external Data Reference resolution, and `stss` keyframe mapping are not implemented. Packet timestamps describe the raw media timeline; they are not edit-list-adjusted presentation timestamps. No keyframe flag is inferred.
 
-Tracks without `stbl` are exposed as empty Tracks. When `stbl` is present, `stsd`, `stts`, `stsc`, `stsz`, and exactly one of `stco`/`co64` are required. `ctts` is optional. Empty tables are accepted when they consistently describe zero Samples.
+Tracks without `stbl` are exposed as empty Tracks. When `stbl` is present, `dinf` with exactly one `dref`, `stsd`, `stts`, `stsc`, `stsz`, and exactly one of `stco`/`co64` are required. `ctts` is optional. Every Sample Description's one-based Data Reference index must exist and select a validated self-contained entry. Empty tables are accepted when they consistently describe zero Samples.
 
 ## Public API
 
@@ -56,7 +57,7 @@ Null demux options select these defaults:
 | Samples across all Tracks | 2,000,000 |
 | Chunks per Track | 1,000,000 |
 | Chunks across all Tracks | 2,000,000 |
-| Sample Descriptions per Track | 256 |
+| Sample Descriptions per Track, also bounding Data References | 256 |
 | `mdat` Boxes | 1,024 |
 | Top-level Boxes | 100,000 |
 | Packet size | 64 MiB |
@@ -65,12 +66,14 @@ M2-C Track, nesting, nested-Box, and metadata-byte limits also apply. Per-Track 
 
 ## Error semantics
 
-Malformed table lengths, inconsistent counts, invalid mappings, duplicate required tables, and media outside `mdat` return `CME_STATUS_BITSTREAM_ERROR`. Unsupported FullBox versions and `stz2` return `CME_STATUS_UNSUPPORTED`. Configured resource violations return `CME_STATUS_BUFFER_LIMIT_EXCEEDED`; offset or timestamp overflow returns `CME_STATUS_OVERFLOW`. Query indices use `CME_STATUS_OUT_OF_RANGE`.
+Malformed table lengths, inconsistent counts, invalid Sample Description or Data Reference mappings, duplicate required tables, and media outside `mdat` return `CME_STATUS_BITSTREAM_ERROR`. Unsupported FullBox versions, external or non-`url ` Data References, and `stz2` return `CME_STATUS_UNSUPPORTED`. Configured resource violations return `CME_STATUS_BUFFER_LIMIT_EXCEEDED`; offset or timestamp overflow returns `CME_STATUS_OVERFLOW`. Query indices use `CME_STATUS_OUT_OF_RANGE`.
 
 No exception is allowed to cross the C ABI. Allocation failure is reported as `CME_STATUS_OUT_OF_MEMORY`.
 
 ## Validation
 
-Tests cover `stco` and `co64`, multiple Chunks, changing `stsc` runs, uniform and explicit Sample Sizes, unsigned and signed `ctts`, empty Tracks, actual Packet bytes and timing, invalid description sizes, missing and duplicate tables, inconsistent counts, invalid Chunk mappings, offsets outside `mdat`, arithmetic overflow, per-Track and aggregate limits, small output Buffers, changed Input size, and pure C11 API use.
+Tests cover `stco` and `co64`, multiple Chunks, changing `stsc` runs, uniform and explicit Sample Sizes, unsigned and signed `ctts`, empty Tracks, actual Packet bytes and timing, invalid description sizes, missing and duplicate tables, inconsistent counts, invalid Chunk mappings, offsets outside `mdat`, arithmetic overflow, per-Track and aggregate limits, small output Buffers, changed Input size, and pure C11 API use. Data Reference cases cover multiple valid self-contained entries, missing `dinf`/`dref`, external URLs, `urn `, invalid indices, duplicate containers/tables, inconsistent entry counts, malformed payloads, unsupported versions, and resource limits. Both APIs also reject forged `moov` descriptors.
 
-Local validation is not a substitute for independent conformance vectors or cross-platform CI. Real-world MP4 interoperability and differential validation remain follow-up hardening work.
+`cme.mp4_real_media` uses the independently generated vector documented in `tests/fixtures/README.md`. It decodes the checked-in Base64 fixture in memory, then checks two real Tracks and all nine Sample offsets, sizes, raw timestamps, durations, formats, and complete compressed Packet payloads against fixed FFprobe-derived expectations. The test itself has no FFmpeg dependency.
+
+Current local Release and ASan/UBSan suites pass 16/16. The initial implementation passed GitHub Actions Run #23 with 15/15 on each desktop platform, but the current hardening revision has not yet undergone a new CI run. One generated vector is not broad conformance certification; additional independently sourced media and differential validation remain follow-up work.

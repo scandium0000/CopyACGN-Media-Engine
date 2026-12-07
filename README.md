@@ -1,6 +1,6 @@
 # CopyACGN Media Engine (CME)
 
-**Standalone Apache-2.0 media-engine project.** Library version 0.6.0, C ABI version 2. M0, M1, M2-A, and M2-B are complete. M2-C Movie/Track metadata and M2-D Sample Table/Packet boundary parsing are implemented together and have passed local validation; GitHub cross-platform CI acceptance is pending.
+**Standalone Apache-2.0 media-engine project.** Library version 0.6.0, C ABI version 2. M0, M1, M2-A, and M2-B are complete. The initial joint M2-C/M2-D implementation passed GitHub Actions Run #23 on Ubuntu, Windows, and macOS with 15 CTest targets per platform. The current revision adds actual-`moov` verification, local Data Reference enforcement, and an independently generated real MP4 vector; its local Release and ASan/UBSan suites pass 16/16, while CI for this revision is pending.
 
 ## Current implementation
 
@@ -9,13 +9,13 @@
 - Memory, UTF-8 path file, and callback-backed Input streams.
 - ISO BMFF top-level Box enumeration, ordinary and extended sizes, size-zero Boxes, and `ftyp` metadata.
 - Movie and Track metadata from `mvhd`, `tkhd`, `mdhd`, and `hdlr`, including FullBox versions 0 and 1.
-- Sample Tables `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`.
+- Sample Tables `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`, plus `dinf`/`dref` validation for local self-contained media data.
 - Bounded Sample/Chunk expansion, `mdat` range validation, raw-media-timeline PTS/DTS, and compressed Packet reads into caller-owned `cme_buffer` objects.
 - Independent limits for Boxes, nesting, metadata bytes, Tracks, Samples, Chunks, Sample Descriptions, `mdat` Boxes, and Packet size.
 
 ## Scope and limitations
 
-CME is not yet a complete MP4 demuxer or media player. Fragmented MP4, `stz2`, `stss`, edit lists, external Data Reference resolution, codec-configuration parsing, decoding, synchronization, rendering, and playback are not implemented. Packet timestamps use the raw media timeline. Packet flags do not infer keyframe status.
+CME is not yet a complete MP4 demuxer or media player. Fragmented MP4, `stz2`, `stss`, edit lists, external Data Reference resolution, codec-configuration parsing, decoding, synchronization, rendering, and playback are not implemented. Only validated self-contained `url ` Data References are accepted; external references fail explicitly with `CME_STATUS_UNSUPPORTED`. Packet timestamps use the raw media timeline. Packet flags do not infer keyframe status.
 
 Top-level M2-B enumeration and M2-C/M2-D opens borrow Input under their documented contracts. Metadata and Demux objects own their parsed results but never own Input. Movie/Demux open and Packet reads restore the original Input cursor; callers must not perform concurrent cursor operations on the same handle.
 
@@ -31,7 +31,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The joint milestone contains 15 CTest targets, including pure C11 Metadata and Demux API tests. Local GCC Release testing and ASan/UBSan validation pass 15/15. Ubuntu, Windows, and macOS GitHub Actions results must be reviewed separately before formal acceptance.
+The current tree contains 16 CTest targets, including pure C11 Metadata and Demux API tests and `cme.mp4_real_media`. The latter decodes a checked-in Base64 representation of an FFmpeg-generated two-Track MP4 and verifies all nine Sample boundaries and compressed Packet payloads against independent FFprobe expectations; FFmpeg is not a build, test, or runtime dependency. Local GCC Release and ASan/UBSan validation pass 16/16. The earlier 15-target implementation passed GitHub Actions Run #23 on Ubuntu, Windows, and macOS; the current hardening revision still requires a new CI run.
 
 ## Repository structure
 
@@ -58,4 +58,4 @@ CopyACGN Media Engine（CME）是一个独立开发的 Apache-2.0 音视频基�
 
 本次增量实现包括 M2-C 的 Movie/Track 元数据，以及 M2-D 的 Sample Table、样本边界、DTS/PTS 和压缩 Packet 读取。旧有 M1、M2-A、M2-B 功能保持兼容，所有可变长度表和 Packet 都有独立资源上限。
 
-目前仍不支持 Fragmented MP4、Edit List、外部 Data Reference、关键帧表、编码配置解析、解码或播放。15 个本地 CTest 目标和 15 个 ASan/UBSan 测试执行均已通过，但这不等同于三平台 CI 验收；正式验收仍以 GitHub Actions 的真实结果为准。
+目前仍不支持 Fragmented MP4、Edit List、外部 Data Reference、关键帧表、编码配置解析、解码或播放；只有经过验证的本地 self-contained `url ` 引用会被接受，外部引用明确返回 `CME_STATUS_UNSUPPORTED`。初始联合实现已在 GitHub Actions Run #23 的 Ubuntu、Windows、macOS 上各通过 15 项测试。当前加固版本包含 16 个 CTest 目标，本地 Release 和 ASan/UBSan 均为 16/16，并新增独立 FFmpeg 生成、FFprobe 固定期望的真实 MP4 回归测试；当前提交的三平台 CI 仍需重新运行，不能沿用旧结果。
