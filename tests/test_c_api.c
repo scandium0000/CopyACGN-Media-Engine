@@ -1,3 +1,4 @@
+
 #include "cme/cme.h"
 
 #include <string.h>
@@ -37,7 +38,7 @@ int main(void) {
         return 5;
     }
 
-    if (strcmp(cme_get_version_string(), "0.3.0") != 0) {
+    if (strcmp(cme_get_version_string(), "0.4.0") != 0) {
         cme_buffer_destroy(buffer);
         return 6;
     }
