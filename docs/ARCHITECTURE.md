@@ -2,7 +2,7 @@
 
 ## Current implementation status
 
-M0 repository/build foundation, M1 core primitives, M2-A Input streams, and M2-B top-level ISO BMFF Boxes are complete. M2-C Movie/Track metadata and M2-D Sample Table/Packet boundaries are implemented in library 0.6.0 with C ABI 2. Local Release, C11, CTest, ASan, and UBSan validation pass 15/15; cross-platform CI acceptance is pending. CME is not a production media player.
+M0 repository/build foundation, M1 core primitives, M2-A Input streams, and M2-B top-level ISO BMFF Boxes are complete. M2-C Movie/Track metadata and M2-D Sample Table/Packet boundaries are implemented in library 0.6.0 with C ABI 2. The initial implementation passed GitHub Actions Run #23 on Ubuntu, Windows, and macOS with 15 tests per platform. The current hardening revision passes local Release, C11, CTest, ASan, and UBSan validation 16/16; CI for this revision is pending. CME is not a production media player.
 
 ## Pipeline
 
@@ -47,7 +47,7 @@ Container parsing does not decode compressed payloads. M2-D emits raw-media-time
 
 `src/mp4_movie.cpp` implements one internal bounded traversal used by both public layers. `mp4_metadata.cpp` exposes only M2-C metadata; `mp4_demux.cpp` adds M2-D Sample and Packet operations. This avoids divergent boundary rules or a second implementation of M2-B.
 
-- A caller-supplied `moov` descriptor is checked for internal consistency and file bounds. Demux open also verifies it against the actual top-level structure.
+- A caller-supplied `moov` descriptor is checked for internal consistency and file bounds. Both Metadata and Demux opens scan the actual input and require an exact type/header/size/payload/position match with a top-level `moov`.
 - Every nested Box is header-, size-, overflow-, parent-, and file-checked before parsing or skipping.
 - Size-zero nested Boxes terminate at their parent, not automatically at file EOF.
 - Recognized container depth, total nested Box count, Track count, and metadata bytes are independent limits.
@@ -56,13 +56,14 @@ Container parsing does not decode compressed payloads. M2-D emits raw-media-time
 
 ### Sample Table and Packet layer (M2-D)
 
-- Parses only `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`; `stz2` is explicitly unsupported.
-- Validates all Sample counts and Sample Description references before exposing Samples.
+- Parses `dinf`/`dref`, `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`; `stz2` is explicitly unsupported.
+- Accepts only version-0 self-contained `url ` Data References with flags `1` and no location payload. External or unknown reference types return `CME_STATUS_UNSUPPORTED` before Sample mapping.
+- Validates all Sample counts, Sample Description indices, and Data Reference indices before exposing Samples.
 - Expands Chunk mappings with checked absolute offsets and requires each non-empty Chunk to fit in one real `mdat` payload.
 - Checks signed PTS arithmetic and DTS accumulation before producing public `int64_t` timestamps.
 - Uses per-Track and aggregate Sample/Chunk limits, bounded Sample Description counts, bounded top-level/`mdat` counts, and a separate maximum Packet size.
 - Reads compressed bytes into a caller-owned `cme_buffer`; `cme_packet` borrows that Buffer and uses the Track media time base.
-- Does not parse external Data References, codec configuration, `stss`, edit lists, or fragments.
+- Does not resolve external Data References or parse codec configuration, `stss`, edit lists, or fragments.
 
 ### Codec and playback layers
 

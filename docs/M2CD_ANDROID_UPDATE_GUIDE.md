@@ -1,5 +1,7 @@
 # M2-C + M2-D Android 手机端更新指南
 
+> **历史交付说明：** 下文步骤和 15 项测试计数对应初始 M2-C/M2-D 更新包。该初始实现的 GitHub Actions Run #23 已在 Ubuntu、Windows、macOS 全部通过。当前仓库已增加 `moov` 实际结构验证、`dinf`/`dref` 本地引用校验和独立真实 MP4 向量，当前本地测试计数为 16/16，当前修订版 CI 待重新运行；不要再使用下文的旧 ZIP 工作流覆盖当前源码。
+
 ## 交付内容
 
 - 源码更新包：`CopyACGN-Media-Engine-m2cd-update.zip`

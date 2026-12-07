@@ -28,28 +28,34 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [x] Add limits and malformed/truncated-input tests.
 - [x] Cross-platform CI: 11/11 tests per platform (33/33 executions).
 
-## M2-C — Movie and Track metadata — implemented; CI pending
+## M2-C — Movie and Track metadata — initial implementation accepted; current hardening CI pending
 
 - [x] Parse `mvhd`, `tkhd`, `mdhd`, and `hdlr` versions 0 and 1.
 - [x] Enumerate bounded Tracks with unique non-zero IDs.
 - [x] Preserve 64-bit durations, raw 16.16 dimensions, packed language, flags, versions, and handler FourCC.
 - [x] Enforce nested Box boundaries, duplicate-field rules, metadata resource limits, and cursor restoration.
+- [x] Verify the supplied descriptor against an actual top-level `moov` in both Metadata and Demux opens, including forged-descriptor tests.
 - [x] Add C++ and pure C11 normal, boundary, and malformed-input tests.
-- [ ] Review Ubuntu, Windows, and macOS CI before formal acceptance.
+- [x] Initial joint implementation: GitHub Actions Run #23 passed Ubuntu, Windows, and macOS with 15/15 tests per platform.
+- [ ] Run and review CI for the current `moov`/Data Reference hardening revision.
 
-## M2-D — Sample Tables and Packet boundaries — implemented; CI pending
+## M2-D — Sample Tables and Packet boundaries — initial implementation accepted; current hardening CI pending
 
 - [x] Parse `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`.
-- [x] Validate Sample/Chunk counts, Description references, table lengths, offsets, and timestamp arithmetic.
+- [x] Parse `dinf`/`dref`; accept only validated local self-contained `url ` entries and reject external references explicitly.
+- [x] Validate Sample/Chunk counts, Description and Data Reference indices, table lengths, offsets, and timestamp arithmetic.
 - [x] Map Samples into actual `mdat` payload ranges.
 - [x] Emit compressed Packets with raw-media-timeline PTS/DTS into bounded caller-owned Buffers.
 - [x] Add per-Track and aggregate Sample/Chunk limits and pure C11 Packet tests.
-- [ ] Review Ubuntu, Windows, and macOS CI before formal acceptance.
+- [x] Initial joint implementation: GitHub Actions Run #23 passed Ubuntu, Windows, and macOS with 15/15 tests per platform.
+- [x] Current hardening revision: local Release and ASan/UBSan suites pass 16/16.
+- [ ] Run and review CI for the current `moov`/Data Reference hardening revision.
 
 ## Near-term ISO BMFF hardening
 
-- [ ] Add independent real-world media vectors and differential validation.
-- [ ] Design Edit List, `stss`, external Data Reference, encryption, and Fragmented MP4 behavior in separate scoped stages.
+- [x] Add an independently generated real MP4 vector with fixed FFprobe expectations, provenance, SHA-256, and complete Packet checks.
+- [ ] Add more independently sourced real-world media vectors and broader differential validation.
+- [ ] Design Edit List, `stss`, external Data Reference resolution, encryption, and Fragmented MP4 behavior in separate scoped stages.
 - [ ] Evaluate additional fuzzing for nested metadata and Sample Tables.
 
 ## M3 — First codec implementation
