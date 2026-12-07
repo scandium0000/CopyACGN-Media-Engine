@@ -38,8 +38,10 @@ typedef struct cme_mp4_sample_info {
 /* Defaults: one million samples/chunks per track, two million samples/chunks
  * total, 256 sample descriptions per track, 1,024 mdat Boxes, 100,000 top-level
  * Boxes, and 64 MiB per packet. Null option pointers select all defaults.
- * Tracks without stbl are exposed as empty tracks. If stbl is present, stsd,
- * stts, stsc, stsz, and exactly one of stco/co64 are required; ctts is optional.
+ * Tracks without stbl are exposed as empty tracks. If stbl is present, dinf with
+ * dref, stsd, stts, stsc, stsz, and exactly one of stco/co64 are required; ctts is
+ * optional. Only self-contained version-0 url data references (flags 1) are
+ * accepted; external references return CME_STATUS_UNSUPPORTED.
  */
 CME_API cme_status cme_mp4_demux_open(
     cme_input* input,

@@ -129,6 +129,14 @@ if(CME_BUILD_TESTS)
     set_target_properties(cme_test_mp4_demux_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES LINKER_LANGUAGE CXX)
     target_link_libraries(cme_test_mp4_demux_c PRIVATE CME::Core)
     add_test(NAME cme.mp4_demux_c_api COMMAND cme_test_mp4_demux_c)
+
+    add_executable(cme_test_mp4_real_media tests/test_mp4_real_media.cpp)
+    target_compile_features(cme_test_mp4_real_media PRIVATE cxx_std_20)
+    target_compile_definitions(cme_test_mp4_real_media PRIVATE
+        CME_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+    )
+    target_link_libraries(cme_test_mp4_real_media PRIVATE CME::Core)
+    add_test(NAME cme.mp4_real_media COMMAND cme_test_mp4_real_media)
 endif()
 
 if(CME_BUILD_FUZZERS)
