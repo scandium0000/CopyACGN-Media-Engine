@@ -1,0 +1,133 @@
+name: Unpack CME Bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cme-bootstrap-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    name: Extract and commit bootstrap files
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify bootstrap archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-bootstrap.zip"
+
+          if [[ ! -f "$ZIP_PATH" ]]; then
+            echo "ERROR: $ZIP_PATH was not found in the repository root."
+            exit 1
+          fi
+
+      - name: Safely extract bootstrap archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-bootstrap.zip"
+          EXTRACT_DIR="$RUNNER_TEMP/cme-bootstrap-extract"
+          mkdir -p "$EXTRACT_DIR"
+
+          python3 - "$ZIP_PATH" "$EXTRACT_DIR" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import stat
+          import sys
+          import zipfile
+
+          archive_path = Path(sys.argv[1])
+          destination = Path(sys.argv[2]).resolve()
+
+          with zipfile.ZipFile(archive_path, "r") as archive:
+              members = archive.infolist()
+              if not members:
+                  raise SystemExit("ERROR: The ZIP archive is empty.")
+
+              for member in members:
+                  name = member.filename
+                  path = PurePosixPath(name)
+                  mode = member.external_attr >> 16
+
+                  if path.is_absolute() or ".." in path.parts:
+                      raise SystemExit(f"ERROR: Unsafe archive path: {name}")
+                  if not path.parts or path.parts[0] != "cme-bootstrap":
+                      raise SystemExit(
+                          f"ERROR: Unexpected top-level archive path: {name}"
+                      )
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"ERROR: Symlinks are not allowed: {name}")
+
+              archive.extractall(destination)
+          PY
+
+          SOURCE_DIR="$EXTRACT_DIR/cme-bootstrap"
+          if [[ ! -f "$SOURCE_DIR/README.md" || \
+                ! -f "$SOURCE_DIR/LICENSE" || \
+                ! -f "$SOURCE_DIR/CMakeLists.txt" ]]; then
+            echo "ERROR: The archive does not have the expected CME bootstrap layout."
+            exit 1
+          fi
+
+          # Refuse to overwrite an existing project initialization.
+          for required in README.md LICENSE CMakeLists.txt; do
+            if [[ -e "$required" ]]; then
+              echo "ERROR: $required already exists. Refusing to overwrite repository files."
+              exit 1
+            fi
+          done
+
+          # GitHub's built-in GITHUB_TOKEN cannot authorize new workflow files.
+          # Copy project files but leave ci.yml for manual creation in the web editor.
+          python3 - "$SOURCE_DIR" "$GITHUB_WORKSPACE" <<'PY'
+          from pathlib import Path
+          import shutil
+          import sys
+
+          source = Path(sys.argv[1]).resolve()
+          destination = Path(sys.argv[2]).resolve()
+
+          def ignore_ci_workflow(directory: str, names: list[str]) -> set[str]:
+              relative = Path(directory).resolve().relative_to(source)
+              if relative == Path(".github") / "workflows" and "ci.yml" in names:
+                  return {"ci.yml"}
+              return set()
+
+          shutil.copytree(
+              source,
+              destination,
+              dirs_exist_ok=True,
+              ignore=ignore_ci_workflow,
+          )
+          PY
+
+      - name: Commit extracted project files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Remove the uploaded archive so the repository keeps only source files.
+          rm -f "CopyACGN-Media-Engine-bootstrap.zip"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No extracted changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore: initialize CME repository from bootstrap archive"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
