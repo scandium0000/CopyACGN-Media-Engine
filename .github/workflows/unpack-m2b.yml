@@ -128,21 +128,9 @@ jobs:
               "MP4 test registration")
           replace_once("include/cme/cme.h", "#define CME_VERSION_MINOR 3u", "#define CME_VERSION_MINOR 4u", "public version minor")
           replace_once("src/cme.cpp", 'return "0.3.0";', 'return "0.4.0";', "version string")
-          replace_once(
-              "tests/test_version.cpp",
-              "version.minor != 3U",
-              "version.minor != 4U",
-              "version test minor")
-          replace_once(
-              "tests/test_version.cpp",
-              '"0.3.0"',
-              '"0.4.0"',
-              "version test string")
-          replace_once(
-              "tests/test_c_api.c",
-              '"0.3.0"',
-              '"0.4.0"',
-              "C API version test string")
+          replace_once("tests/test_version.cpp", "version.minor != 3U", "version.minor != 4U", "version test minor")
+          replace_once("tests/test_version.cpp", '"0.3.0"', '"0.4.0"', "version test string")
+          replace_once("tests/test_c_api.c", '"0.3.0"', '"0.4.0"', "C API version test string")
           PY
 
       - name: Configure, build, and test before committing
@@ -158,6 +146,8 @@ jobs:
         run: |
           set -euo pipefail
           ZIP_PATH="CopyACGN-Media-Engine-m2b-update.zip"
+          # Remove the accidental Markdown hard-break spaces that make git diff --check fail.
+          sed -i '3s/[[:blank:]]*$//' docs/M2B_ISOBMFF_BOXES.md
           git rm -f --ignore-unmatch "$ZIP_PATH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
