@@ -1,38 +1,25 @@
 # CopyACGN Media Engine (CME)
 
-**A standalone, Apache-2.0-licensed media-engine project.**
-
-> **Project status: M1 core primitives accepted; M2-A input-stream foundation implemented and awaiting cross-platform CI acceptance.** CME now includes copied in-memory inputs, UTF-8 path file inputs, and callback-backed sources through its public C ABI. It still does **not** contain a container demuxer, audio decoder, video decoder, or production playback pipeline.
-
-[简体中文说明](#项目简介)
-
-## Project goals
-
-CME is intended to become an independently developed media engine with its own parsing, decoding, timing, and output pipeline. The project is designed to be reusable by CopyACGN and other applications through a stable C ABI.
-
-The initial implementation language is C++20. Public cross-language interfaces use C-compatible types and functions. Platform-specific output adapters will be introduced only after the core boundaries are validated.
+**Standalone Apache-2.0 media-engine project.** The M0 repository foundation, M1 core primitives, and M2-A input-stream foundation are complete. M2-A passed the Ubuntu, Windows, and macOS CI matrix on 2026-12-07 (9/9 tests per platform; 27/27 test executions). M2-B now introduces the first ISO Base Media File Format (ISOBMFF/MP4) top-level Box parser.
 
 ## Current implementation
 
-- C-compatible status codes and thread-local error diagnostics.
-- Normalized rational values and explicit known/unknown timestamps.
-- Bounded opaque byte buffers with explicit allocation limits.
-- Packet and Frame metadata descriptors with borrowed-buffer lifetime rules.
-- Internal bounds-checked big-endian byte and MSB-first bit readers.
-- Input-stream API: copied memory input, binary file input using UTF-8 paths, and callback-backed input.
-- Explicit partial-read, EOF, would-block, cancellation, seek, tell, and optional-size semantics.
-- Unit tests for C and C++ API use, callback ownership, malformed callbacks, and input boundaries.
+- C-compatible public API and C++20 shared library.
+- Error/status diagnostics, checked integer arithmetic, bounded byte buffers, rational timestamps, packet/frame descriptors.
+- Memory, UTF-8 path file, and callback-backed input streams.
+- ISO BMFF top-level Box enumeration for seekable inputs with a known size.
+- 32-bit box sizes, 64-bit extended sizes, and size-zero boxes extending to EOF.
+- `ftyp` major brand, minor version, and up to 32 compatible brands.
+- Configurable maximum top-level box count and box size.
+- Bounds checks for truncated headers, invalid sizes, overrun, and configured limits.
 
-## Explicit non-goals at this stage
+## M2-B scope and limitations
 
-- No claim of supporting any media container or codec yet.
-- No FFmpeg, GStreamer, VLC/libVLC, mpv, or other GPL/LGPL runtime dependency.
-- No Android SDK integration in this repository yet.
-- No copying or adapting third-party decoder implementation code without a separate license review.
+This is a **Box-structure parser, not a complete MP4 demuxer**. It does not yet parse `moov` children, tracks, sample tables, fragmented MP4 fragments, edit lists, encryption, codec configuration, or media packets. It does not decode audio or video. Only seekable inputs with a known size are accepted. The parser borrows the `cme_input` handle; keep it alive and do not use or reposition it independently while the parser exists.
 
 ## Build and test
 
-Requirements: CMake 3.24 or newer and a C++20 compiler.
+Requirements: CMake 3.24+ and a C++20 compiler.
 
 ```bash
 cmake -S . -B build -DCME_BUILD_TESTS=ON
@@ -40,58 +27,25 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Optional fuzz build requires Clang with libFuzzer:
-
-```bash
-cmake -S . -B build-fuzz -DCME_BUILD_TESTS=OFF -DCME_BUILD_FUZZERS=ON -DCMAKE_CXX_COMPILER=clang++
-cmake --build build-fuzz --config Debug --parallel
-./build-fuzz/cme_fuzz_readers -max_len=4096 -max_total_time=60
-```
-
-## Repository map
+## Repository structure
 
 ```text
-.
-├── .github/workflows/
-├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── CODEC_AND_PATENT_POLICY.md
-│   ├── DEPENDENCY_POLICY.md
-│   ├── M1_CORE_PRIMITIVES.md
-│   ├── M2_INPUT_STREAMS.md
-│   ├── PROJECT_CHARTER.md
-│   └── ROADMAP.md
-├── fuzz/fuzz_readers.cpp
-├── include/cme/cme.h
-├── src/
-│   ├── internal/
-│   │   ├── bit_reader.hpp
-│   │   ├── byte_reader.hpp
-│   │   ├── checked_math.hpp
-│   │   └── diagnostics.hpp
-│   ├── cme.cpp
-│   └── input.cpp
-├── tests/
-├── CMakeLists.txt
-├── CONTRIBUTING.md
-├── LICENSE
-└── README.md
+include/cme/       Public C ABI headers
+src/               C++20 implementation
+src/internal/      Internal checked readers and arithmetic
+tests/             C and C++ tests
+fuzz/              Optional libFuzzer targets
+docs/              Architecture, milestone, and policy documents
 ```
 
-## Relationship with CopyACGN
-
-CME is a separate repository and release unit. CopyACGN is a potential downstream consumer, not a subdirectory or source-code owner of CME. Early Android playback experiments may be performed in CopyACGN independently; their results can inform a later CME Android adapter and integration contract. This repository does not modify CopyACGN.
-
-## License
-
-CME is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
-
-Third-party codec patent conditions, where applicable, are reviewed separately from copyright licensing. See [docs/CODEC_AND_PATENT_POLICY.md](docs/CODEC_AND_PATENT_POLICY.md).
+CME has no FFmpeg, GStreamer, VLC/libVLC, or mpv runtime dependency. Copyright licensing and codec/container patent considerations are reviewed separately; Apache-2.0 does not grant patent clearance for every media format or codec.
 
 ---
 
 ## 项目简介
 
-CopyACGN Media Engine（CME）是一个独立开发的音视频引擎项目，采用 Apache License 2.0。M1 基础运行时原语已经通过验收；当前进入 M2-A，新增统一输入流 API，支持内存数据、UTF-8 路径文件和调用方回调输入。
+CopyACGN Media Engine（CME）是一个独立开发的音视频引擎项目，采用 Apache License 2.0。M0 仓库基础、M1 核心原语和 M2-A 输入流基础设施均已完成；M2-A 已通过 Ubuntu、Windows、macOS 三平台 CI（每个平台 9/9 项测试通过，共 27 次测试执行）。
 
-输入层已经定义部分读取、EOF、暂时无数据、取消、绝对偏移 seek、当前位置查询和可选大小查询的语义。**当前仍未实现任何实际容器解析器或音视频解码器，也不是可直接用于生产播放的完整播放器。** Android 端可先在 CopyACGN 项目中独立验证播放需求，再将验证结果用于 CME 的 Android 适配设计。本仓库不会直接修改 CopyACGN。
+当前 M2-B 开始实现 ISO BMFF（MP4）容器的顶层 Box 解析，包括普通长度、64 位扩展长度、延伸至文件末尾的 Box，以及 `ftyp` 品牌信息。**这还不是完整 MP4 解复用器**：尚未解析 `moov` 内部轨道/样本表，也没有音视频解码或播放能力。当前解析器要求输入支持 seek、tell 和已知文件长度。
+
+项目不依赖 FFmpeg、GStreamer、VLC/libVLC 或 mpv 等 GPL/LGPL 运行时组件。许可证合规与媒体格式/编码专利审查是两个独立问题，Apache-2.0 不代表自动获得所有媒体专利许可。

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CopyACGNMediaEngine
-    VERSION 0.3.0
+    VERSION 0.4.0
     DESCRIPTION "Standalone media engine for CopyACGN and other applications"
     LANGUAGES C CXX
 )
@@ -12,6 +12,7 @@ option(CME_BUILD_FUZZERS "Build libFuzzer targets (Clang only)" OFF)
 add_library(cme_core SHARED
     src/cme.cpp
     src/input.cpp
+    src/mp4.cpp
 )
 
 add_library(CME::Core ALIAS cme_core)
@@ -95,6 +96,16 @@ if(CME_BUILD_TESTS)
     )
     target_link_libraries(cme_test_input_c PRIVATE CME::Core)
     add_test(NAME cme.input_c_api COMMAND cme_test_input_c)
+
+    add_executable(cme_test_mp4 tests/test_mp4.cpp)
+    target_compile_features(cme_test_mp4 PRIVATE cxx_std_20)
+    target_link_libraries(cme_test_mp4 PRIVATE CME::Core)
+    add_test(NAME cme.mp4 COMMAND cme_test_mp4)
+
+    add_executable(cme_test_mp4_c_api tests/test_mp4_c_api.c)
+    set_target_properties(cme_test_mp4_c_api PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES LINKER_LANGUAGE CXX)
+    target_link_libraries(cme_test_mp4_c_api PRIVATE CME::Core)
+    add_test(NAME cme.mp4_c_api COMMAND cme_test_mp4_c_api)
 endif()
 
 if(CME_BUILD_FUZZERS)

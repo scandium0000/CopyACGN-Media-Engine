@@ -2,90 +2,53 @@
 
 ## Current implementation status
 
-M0 repository/build foundation and M1 core primitives are complete. M2-A adds memory, file, and callback-backed input streams; its cross-platform CI acceptance is pending. M2-B container parsing, codec decoding, playback scheduling, and output adapters remain future work. The project is not yet a production media player.
+M0 repository/build foundation, M1 core primitives, and M2-A input streams are complete. M2-A passed cross-platform CI on Ubuntu, Windows, and macOS (9/9 tests per platform; 27/27 executions). M2-B introduces an initial ISO BMFF top-level Box parser. Track/sample-table demuxing, codec decoding, playback scheduling, and output adapters remain future work. CME is not a production media player.
 
 ## Proposed pipeline
 
 ```text
 Application
-    |
-    v
-CME Public C ABI
-    |
-    v
-Engine / Session Control
-    |
-    +--> Input Streams (M2-A)
-    |        +--> Memory
-    |        +--> File
-    |        +--> Caller callbacks
-    |
-    +--> Container Demuxers (M2-B, not implemented)
-    |        |
-    |        v
-    |    Compressed Packets
-    |
-    +--> Codec Decoders (not implemented)
-    |        +--> Video Frames
-    |        +--> Audio Frames
-    |
-    +--> Timeline and Synchronization (not implemented)
-    |
-    v
-Output Adapters (not implemented)
-    +--> Video output
-    +--> Audio output
+  -> Public C ABI
+  -> Input Streams (memory / file / callbacks)
+  -> Container Demuxers (ISO BMFF Box layer in M2-B)
+  -> Compressed Packets (future)
+  -> Codec Decoders (future)
+  -> Timeline and Synchronization (future)
+  -> Output Adapters (future)
 ```
 
 ## Module boundaries
 
 ### Public API
 
-- Exposes opaque handles, fixed-width integer types, enums, and C-compatible structs.
-- Defines explicit ownership and lifetime rules.
-- Uses status codes rather than allowing exceptions to cross the ABI.
-- Versions the ABI independently from the product release version.
-- Packet/frame descriptors currently hold borrowed buffer references; reference-counted ownership and queue transfer semantics are future work.
+- Uses opaque handles, fixed-width integers, and C-compatible structs.
+- Defines ownership, lifetime, thread-safety, and error semantics explicitly.
+- Keeps ABI versioning independent from library release versioning.
+- Packet/frame payload references remain borrowed; reference-counted ownership is future work.
 
 ### Input layer (M2-A implemented)
 
-- Uses synchronous pull-based reads and explicit byte-offset seeking where supported.
-- Supports copied in-memory input, binary file input from UTF-8 paths, and caller-supplied callbacks.
-- Distinguishes EOF, temporary unavailability (`WOULD_BLOCK`), cancellation, and fatal I/O errors.
-- Exposes size only when known; unknown-length callback streams are not assigned a synthetic size.
-- Requires external synchronization for all operations on one handle except cancellation against a blocking read.
-- Does not own callback user data until callback-input creation succeeds; it invokes the optional close callback exactly once on destruction.
+- Synchronous pull reads with explicit partial-read, EOF, WOULD_BLOCK, cancellation, and I/O-error semantics.
+- Memory input copies source bytes; file input accepts UTF-8 paths; callback input adapts caller-owned sources.
+- Seek/tell and size are optional capabilities at the input layer.
+- A single input handle requires external synchronization except cancellation against a blocking read.
 
-### Demux layer (not implemented)
+### ISO BMFF parser (M2-B initial Box layer)
 
-- Parses container metadata and packet boundaries.
-- Performs checked arithmetic before offsets, sizes, and allocations.
-- Does not decode compressed payloads.
-- Must define format-specific limits and malformed-input behavior before the first format is approved.
+- Requires a seekable input with a known size. It borrows the input handle and controls its cursor while alive.
+- Enumerates top-level Boxes and validates 32-bit sizes, 64-bit extended sizes, size-zero-to-EOF boxes, header lengths, end offsets, and configured resource limits.
+- Parses the `ftyp` payload's major brand, minor version, and compatible-brand list (stores at most 32 entries while validating the complete payload length).
+- Does not yet descend into `moov`, parse tracks or sample tables, or emit media packets.
+- A size-zero Box consumes the remainder of the file and therefore must be the final top-level Box.
 
-### Codec layer
+### Demux and codec layers
 
-- Implements codec syntax and reconstruction independently.
-- Keeps codec-specific state isolated from container parsing.
-- Has explicit profiles, levels, bit depths, chroma formats, and feature support.
-- Does not claim full codec support merely because one sample decodes.
-
-### Timeline and synchronization
-
-- Uses a documented rational time-base representation.
-- Handles discontinuities, missing timestamps, seek boundaries, and end-of-stream.
-- Separates decode order from presentation order.
-
-### Output adapters
-
-- Convert engine frames into platform-supported output surfaces or audio buffers.
-- Do not silently change decoding semantics.
-- Are introduced after the frame and buffer ownership model is stable.
+Container parsing must not decode compressed payloads. Future demux stages will define limits for nesting depth, track count, sample count, metadata allocation, and offset arithmetic before exposing packet boundaries. Codec implementations require independent license, provenance, profile, and patent reviews.
 
 ## Threading and memory rules
 
-The first implementation prefers explicit ownership and a small number of well-defined worker roles. Lock-free structures are not a default requirement. Every queue must have bounded capacity or an explicit back-pressure policy. Public API calls must document thread-safety and callback re-entrancy. M1 buffer handles are not internally synchronized; concurrent access to one handle requires external synchronization. Input handles have the same default restriction, with `cme_input_cancel` as the sole operation allowed concurrently with a blocking read.
+No parser or input handle is internally safe for concurrent cursor operations. Do not access an input independently while a parser borrows it. Every variable-sized allocation must have an explicit limit. Lock-free queues are not a default requirement; future queues must have bounded capacity or explicit back-pressure.
 
 ## Android strategy
 
-Android is a candidate first integration target, but the application-level playback experiment may run in CopyACGN independently. CME's Android adapter should be designed after that experiment clarifies source types, output surfaces, lifecycle behavior, seeking, audio focus, and track-selection requirements. The repository does not yet link Android Media3 or the Android NDK.
+Android integration remains separate from this milestone. The application playback experiment may run in CopyACGN independently; this repository does not modify CopyACGN and does not yet link Android Media3 or the Android NDK.
