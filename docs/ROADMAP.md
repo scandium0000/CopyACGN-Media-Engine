@@ -12,11 +12,14 @@ The roadmap is milestone-based. A milestone is complete only after its tests and
 
 ## M1 — Core primitives
 
-- [ ] Error/status model and diagnostic reporting.
-- [ ] Checked integer arithmetic and bounded allocation helpers.
-- [ ] Byte reader and bit reader with strict bounds checking.
-- [ ] Packet, frame, time-base, and rational-number models.
-- [ ] Unit tests and fuzz harnesses for low-level parsers.
+- [x] Error/status model and per-thread diagnostic reporting.
+- [x] Checked integer arithmetic and bounded byte-buffer allocation.
+- [x] Internal byte reader and bit reader with strict bounds checking.
+- [x] Packet, frame, time-base, and rational-number models.
+- [x] Unit tests and an optional libFuzzer harness for the low-level readers.
+- [ ] Pass the updated cross-platform CI run and complete an extended fuzzing session.
+
+See [M1 Core Primitives](M1_CORE_PRIMITIVES.md) for API, ownership, and validation rules. The implementation is delivered for review; M1 is not considered accepted until the final item is complete.
 
 ## M2 — Input and first container subset
 

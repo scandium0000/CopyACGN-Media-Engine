@@ -1,12 +1,13 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CopyACGNMediaEngine
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Standalone media engine for CopyACGN and other applications"
     LANGUAGES C CXX
 )
 
 option(CME_BUILD_TESTS "Build CME tests" ON)
+option(CME_BUILD_FUZZERS "Build libFuzzer targets (Clang only)" OFF)
 
 add_library(cme_core SHARED
     src/cme.cpp
@@ -33,17 +34,62 @@ set_target_properties(cme_core PROPERTIES
 if(MSVC)
     target_compile_options(cme_core PRIVATE /W4 /permissive-)
 else()
-    target_compile_options(cme_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+    target_compile_options(cme_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 endif()
 
 if(CME_BUILD_TESTS)
     include(CTest)
     enable_testing()
 
-    add_executable(cme_test_version
-        tests/test_version.cpp
-    )
+    add_executable(cme_test_version tests/test_version.cpp)
     target_compile_features(cme_test_version PRIVATE cxx_std_20)
     target_link_libraries(cme_test_version PRIVATE CME::Core)
     add_test(NAME cme.version COMMAND cme_test_version)
+
+    add_executable(cme_test_c_api tests/test_c_api.c)
+    set_target_properties(cme_test_c_api PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED YES
+        LINKER_LANGUAGE CXX
+    )
+    target_link_libraries(cme_test_c_api PRIVATE CME::Core)
+    add_test(NAME cme.c_api COMMAND cme_test_c_api)
+
+    find_package(Threads REQUIRED)
+    add_executable(cme_test_core tests/test_core.cpp)
+    target_compile_features(cme_test_core PRIVATE cxx_std_20)
+    target_link_libraries(cme_test_core PRIVATE CME::Core Threads::Threads)
+    add_test(NAME cme.core COMMAND cme_test_core)
+
+    add_executable(cme_test_buffer tests/test_buffer.cpp)
+    target_compile_features(cme_test_buffer PRIVATE cxx_std_20)
+    target_link_libraries(cme_test_buffer PRIVATE CME::Core)
+    add_test(NAME cme.buffer COMMAND cme_test_buffer)
+
+    add_executable(cme_test_types tests/test_types.cpp)
+    target_compile_features(cme_test_types PRIVATE cxx_std_20)
+    target_link_libraries(cme_test_types PRIVATE CME::Core)
+    add_test(NAME cme.types COMMAND cme_test_types)
+
+    add_executable(cme_test_readers tests/test_readers.cpp)
+    target_compile_features(cme_test_readers PRIVATE cxx_std_20)
+    target_include_directories(cme_test_readers PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME cme.readers COMMAND cme_test_readers)
+
+    add_executable(cme_test_checked_math tests/test_checked_math.cpp)
+    target_compile_features(cme_test_checked_math PRIVATE cxx_std_20)
+    target_include_directories(cme_test_checked_math PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME cme.checked_math COMMAND cme_test_checked_math)
+endif()
+
+if(CME_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC)
+        message(FATAL_ERROR "CME_BUILD_FUZZERS requires Clang with the libFuzzer runtime (not clang-cl).")
+    endif()
+
+    add_executable(cme_fuzz_readers fuzz/fuzz_readers.cpp)
+    target_compile_features(cme_fuzz_readers PRIVATE cxx_std_20)
+    target_include_directories(cme_fuzz_readers PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_options(cme_fuzz_readers PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(cme_fuzz_readers PRIVATE -fsanitize=fuzzer,address,undefined)
 endif()
