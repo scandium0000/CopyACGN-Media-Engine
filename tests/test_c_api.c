@@ -38,7 +38,7 @@ int main(void) {
         return 5;
     }
 
-    if (strcmp(cme_get_version_string(), "0.6.0") != 0) {
+    if (strcmp(cme_get_version_string(), "0.7.0") != 0) {
         cme_buffer_destroy(buffer);
         return 6;
     }

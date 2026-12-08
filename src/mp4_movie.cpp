@@ -496,6 +496,13 @@ private:
                 return fail(CME_STATUS_BITSTREAM_ERROR, "sample description data_reference_index is zero");
             }
             track.tables.descriptions.push_back({format, data_reference_index, entry_size});
+            Mp4SampleDescriptionData raw_description{};
+            raw_description.info.format = format;
+            raw_description.info.data_reference_index = data_reference_index;
+            raw_description.info.size = static_cast<uint64_t>(entry_size);
+            const size_t entry_end = cursor + static_cast<size_t>(entry_size);
+            raw_description.bytes.assign(bytes.data() + cursor, bytes.data() + entry_end);
+            track.data.sample_descriptions.push_back(std::move(raw_description));
             cursor += entry_size;
         }
         if (cursor != bytes.size()) return fail(CME_STATUS_BITSTREAM_ERROR, "stsd entries do not exactly fill the Box");

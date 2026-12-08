@@ -8,9 +8,15 @@
 
 namespace cme::internal {
 
+struct Mp4SampleDescriptionData {
+    cme_mp4_sample_description_info info{};
+    std::vector<std::uint8_t> bytes;
+};
+
 struct Mp4TrackData {
     cme_mp4_track_info info{};
     std::vector<cme_mp4_sample_info> samples;
+    std::vector<Mp4SampleDescriptionData> sample_descriptions;
 };
 
 struct Mp4MovieData {

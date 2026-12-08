@@ -28,7 +28,7 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [x] Add limits and malformed/truncated-input tests.
 - [x] Cross-platform CI: 11/11 tests per platform (33/33 executions).
 
-## M2-C — Movie and Track metadata — initial implementation accepted; current hardening CI pending
+## M2-C — Movie and Track metadata — accepted 2026-12-08
 
 - [x] Parse `mvhd`, `tkhd`, `mdhd`, and `hdlr` versions 0 and 1.
 - [x] Enumerate bounded Tracks with unique non-zero IDs.
@@ -37,9 +37,9 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [x] Verify the supplied descriptor against an actual top-level `moov` in both Metadata and Demux opens, including forged-descriptor tests.
 - [x] Add C++ and pure C11 normal, boundary, and malformed-input tests.
 - [x] Initial joint implementation: GitHub Actions Run #23 passed Ubuntu, Windows, and macOS with 15/15 tests per platform.
-- [ ] Run and review CI for the current `moov`/Data Reference hardening revision.
+- [x] Current hardening CI: Run #31 passed 16/16 on Ubuntu, Windows, and macOS (48/48 executions).
 
-## M2-D — Sample Tables and Packet boundaries — initial implementation accepted; current hardening CI pending
+## M2-D — Sample Tables and Packet boundaries — accepted 2026-12-08
 
 - [x] Parse `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`.
 - [x] Parse `dinf`/`dref`; accept only validated local self-contained `url ` entries and reject external references explicitly.
@@ -48,8 +48,17 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [x] Emit compressed Packets with raw-media-timeline PTS/DTS into bounded caller-owned Buffers.
 - [x] Add per-Track and aggregate Sample/Chunk limits and pure C11 Packet tests.
 - [x] Initial joint implementation: GitHub Actions Run #23 passed Ubuntu, Windows, and macOS with 15/15 tests per platform.
-- [x] Current hardening revision: local Release and ASan/UBSan suites pass 16/16.
-- [ ] Run and review CI for the current `moov`/Data Reference hardening revision.
+- [x] Current hardening revision: GitHub Actions Run #31 passed 16/16 on each of Ubuntu, Windows, and macOS (48/48 executions).
+- [x] Current hardening CI: Run #31 passed 16/16 on Ubuntu, Windows, and macOS (48/48 executions).
+
+## M2-E — Sample Description access — implementation prepared; CI pending
+
+- [x] Preserve complete raw Sample Entry records from `stsd` in Demux-owned storage.
+- [x] Expose one-based Sample Description count and metadata queries.
+- [x] Expose bounded copying of full Sample Entry bytes into caller-owned Buffers.
+- [x] Add C++ and pure C11 tests for metadata, raw bytes, one-based indexing, and buffer bounds.
+- [ ] Run and review the current M2-E revision on Ubuntu, Windows, and macOS.
+- [ ] Keep codec-specific child-box parsing and decoder configuration interpretation in codec-specific follow-up work.
 
 ## Near-term ISO BMFF hardening
 

@@ -4,6 +4,7 @@
 #include "internal/mp4_movie.hpp"
 
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <new>
 
@@ -139,6 +140,75 @@ extern "C" CME_API cme_status cme_mp4_demux_get_sample_info(
         return fail(CME_STATUS_OUT_OF_RANGE, "sample index is out of range");
     }
     *out_sample = samples[static_cast<size_t>(sample_index)];
+    cme::internal::clear_diagnostic();
+    return CME_STATUS_OK;
+}
+
+extern "C" CME_API cme_status cme_mp4_demux_get_sample_description_count(
+    const cme_mp4_demux* demux,
+    const uint32_t track_index,
+    uint32_t* out_count) {
+    cme::internal::clear_diagnostic();
+    if (out_count == nullptr) return fail(CME_STATUS_INVALID_ARGUMENT, "out_count must not be null");
+    *out_count = 0U;
+    if (demux == nullptr) return fail(CME_STATUS_INVALID_ARGUMENT, "demux must not be null");
+    if (track_index >= demux->data.tracks.size()) {
+        return fail(CME_STATUS_OUT_OF_RANGE, "track index is out of range");
+    }
+    *out_count = static_cast<uint32_t>(demux->data.tracks[track_index].sample_descriptions.size());
+    cme::internal::clear_diagnostic();
+    return CME_STATUS_OK;
+}
+
+extern "C" CME_API cme_status cme_mp4_demux_get_sample_description_info(
+    const cme_mp4_demux* demux,
+    const uint32_t track_index,
+    const uint32_t description_index,
+    cme_mp4_sample_description_info* out_description) {
+    cme::internal::clear_diagnostic();
+    if (out_description == nullptr) {
+        return fail(CME_STATUS_INVALID_ARGUMENT, "out_description must not be null");
+    }
+    *out_description = {};
+    if (demux == nullptr) return fail(CME_STATUS_INVALID_ARGUMENT, "demux must not be null");
+    if (track_index >= demux->data.tracks.size()) {
+        return fail(CME_STATUS_OUT_OF_RANGE, "track index is out of range");
+    }
+    const auto& descriptions = demux->data.tracks[track_index].sample_descriptions;
+    if (description_index == 0U || description_index > descriptions.size()) {
+        return fail(CME_STATUS_OUT_OF_RANGE, "Sample Description index is out of range");
+    }
+    *out_description = descriptions[static_cast<size_t>(description_index - 1U)].info;
+    cme::internal::clear_diagnostic();
+    return CME_STATUS_OK;
+}
+
+extern "C" CME_API cme_status cme_mp4_demux_read_sample_description(
+    const cme_mp4_demux* demux,
+    const uint32_t track_index,
+    const uint32_t description_index,
+    cme_buffer* destination) {
+    cme::internal::clear_diagnostic();
+    if (destination != nullptr) (void)cme_buffer_clear(destination);
+    if (demux == nullptr || destination == nullptr) {
+        return fail(CME_STATUS_INVALID_ARGUMENT, "demux and destination are required");
+    }
+    if (track_index >= demux->data.tracks.size()) {
+        return fail(CME_STATUS_OUT_OF_RANGE, "track index is out of range");
+    }
+    const auto& descriptions = demux->data.tracks[track_index].sample_descriptions;
+    if (description_index == 0U || description_index > descriptions.size()) {
+        return fail(CME_STATUS_OUT_OF_RANGE, "Sample Description index is out of range");
+    }
+    const auto& bytes = descriptions[static_cast<size_t>(description_index - 1U)].bytes;
+    const cme_status resize_status = cme_buffer_resize(destination, static_cast<uint64_t>(bytes.size()));
+    if (resize_status != CME_STATUS_OK) {
+        (void)cme_buffer_clear(destination);
+        return fail(resize_status, "destination buffer cannot hold the Sample Entry");
+    }
+    if (!bytes.empty()) {
+        std::memcpy(cme_buffer_data(destination), bytes.data(), bytes.size());
+    }
     cme::internal::clear_diagnostic();
     return CME_STATUS_OK;
 }

@@ -4,7 +4,7 @@
 
 **C ABI version:** 2 (additive API; existing ABI values are unchanged)
 
-**Status:** initial joint implementation passed GitHub Actions Run #23 on all three desktop platforms; current Data Reference and real-media hardening passes local Release and ASan/UBSan testing, with CI for the current revision pending
+**Status:** accepted with the joint M2-C/M2-D implementation; the Data Reference, forged-descriptor, and real-media hardening passed GitHub Actions Run #31 on Ubuntu, Windows, and macOS (16/16 tests per platform)
 
 ## Scope
 
@@ -76,4 +76,4 @@ Tests cover `stco` and `co64`, multiple Chunks, changing `stsc` runs, uniform an
 
 `cme.mp4_real_media` uses the independently generated vector documented in `tests/fixtures/README.md`. It decodes the checked-in Base64 fixture in memory, then checks two real Tracks and all nine Sample offsets, sizes, raw timestamps, durations, formats, and complete compressed Packet payloads against fixed FFprobe-derived expectations. The test itself has no FFmpeg dependency.
 
-Current local Release and ASan/UBSan suites pass 16/16. The initial implementation passed GitHub Actions Run #23 with 15/15 on each desktop platform, but the current hardening revision has not yet undergone a new CI run. One generated vector is not broad conformance certification; additional independently sourced media and differential validation remain follow-up work.
+GitHub Actions Run #31 passed all 16 CTest targets on Ubuntu, Windows, and macOS (48/48 executions) for the current hardening revision. One generated vector is not broad conformance certification; additional independently sourced media and differential validation remain follow-up work.

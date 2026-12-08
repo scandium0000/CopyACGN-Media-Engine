@@ -94,6 +94,49 @@ bool stco_ctts_and_packets() {
     return true;
 }
 
+bool sample_description_access() {
+    const Bytes media{0x10U,0x20U,0x30U,0x40U};
+    const Bytes stbl = sample_table(stsd(CME_MP4_FOURCC('a','v','c','1'),78U),
+        stts({{1U,40U}}), {}, stsc({{1U,1U,1U}}), stsz(0U,{2U}), chunk_offsets(false,{kMdat}));
+    cme_mp4_demux* demux = nullptr;
+    CHECK(open_file(make_file(media,stbl),media.size()+8U,nullptr,nullptr,&demux) == CME_STATUS_OK);
+
+    uint32_t count = 99U;
+    CHECK(cme_mp4_demux_get_sample_description_count(demux,0U,&count) == CME_STATUS_OK);
+    CHECK(count == 1U);
+    cme_mp4_sample_description_info info{};
+    CHECK(cme_mp4_demux_get_sample_description_info(demux,0U,1U,&info) == CME_STATUS_OK);
+    CHECK(info.format == CME_MP4_FOURCC('a','v','c','1'));
+    CHECK(info.data_reference_index == 1U && info.size == 78U);
+
+    cme_buffer* output = nullptr;
+    CHECK(cme_buffer_create(128U,&output) == CME_STATUS_OK);
+    CHECK(cme_mp4_demux_read_sample_description(demux,0U,1U,output) == CME_STATUS_OK);
+    CHECK(cme_buffer_size(output) == info.size);
+    const uint8_t* raw = cme_buffer_const_data(output);
+    CHECK(raw != nullptr);
+    CHECK(raw[0] == 0U && raw[1] == 0U && raw[2] == 0U && raw[3] == 78U);
+    CHECK(raw[4] == 'a' && raw[5] == 'v' && raw[6] == 'c' && raw[7] == '1');
+    CHECK(raw[14] == 0U && raw[15] == 1U);
+
+    cme_buffer* too_small = nullptr;
+    CHECK(cme_buffer_create(16U,&too_small) == CME_STATUS_OK);
+    CHECK(cme_mp4_demux_read_sample_description(demux,0U,1U,too_small) == CME_STATUS_BUFFER_LIMIT_EXCEEDED);
+    CHECK(cme_buffer_size(too_small) == 0U);
+    CHECK(cme_mp4_demux_read_sample_description(demux,0U,0U,output) == CME_STATUS_OUT_OF_RANGE);
+    CHECK(cme_buffer_size(output) == 0U);
+    CHECK(cme_mp4_demux_get_sample_description_info(demux,0U,2U,&info) == CME_STATUS_OUT_OF_RANGE);
+    CHECK(info.format == 0U && info.size == 0U);
+    count = 99U;
+    CHECK(cme_mp4_demux_get_sample_description_count(demux,1U,&count) == CME_STATUS_OUT_OF_RANGE);
+    CHECK(count == 0U);
+
+    cme_buffer_destroy(too_small);
+    cme_buffer_destroy(output);
+    cme_mp4_demux_destroy(demux);
+    return true;
+}
+
 bool co64_negative_ctts_and_multiple_chunks() {
     const Bytes media{1U,2U,3U,4U,5U,6U,7U};
     const Bytes stbl = sample_table(stsd(CME_MP4_FOURCC('m','p','4','a'),36U),
@@ -323,6 +366,7 @@ bool packet_failures_and_queries() {
 int main() {
     const std::vector<std::pair<const char*,bool(*)()>> tests = {
         {"stco_ctts_and_packets",stco_ctts_and_packets},
+        {"sample_description_access",sample_description_access},
         {"co64_negative_ctts_and_multiple_chunks",co64_negative_ctts_and_multiple_chunks},
         {"uniform_sizes_and_empty_tracks",uniform_sizes_and_empty_tracks},
         {"inconsistent_tables",inconsistent_tables},

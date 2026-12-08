@@ -5,10 +5,10 @@
 
 int main() {
     const cme_version version = cme_get_version();
-    if (version.major != 0U || version.minor != 6U || version.patch != 0U) {
+    if (version.major != 0U || version.minor != 7U || version.patch != 0U) {
         return 1;
     }
-    if (std::strcmp(cme_get_version_string(), "0.6.0") != 0) {
+    if (std::strcmp(cme_get_version_string(), "0.7.0") != 0) {
         return 2;
     }
     if (cme_get_abi_version() != 2U) {

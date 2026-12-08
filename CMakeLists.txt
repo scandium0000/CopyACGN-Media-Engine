@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CopyACGNMediaEngine
-    VERSION 0.6.0
+    VERSION 0.7.0
     DESCRIPTION "Standalone media engine for CopyACGN and other applications"
     LANGUAGES C CXX
 )

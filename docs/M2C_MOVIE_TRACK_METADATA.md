@@ -4,7 +4,7 @@
 
 **C ABI version:** 2 (additive API; existing ABI values are unchanged)
 
-**Status:** initial joint implementation passed GitHub Actions Run #23 on all three desktop platforms; current `moov`-verification hardening passes local Release and ASan/UBSan testing, with CI for the current revision pending
+**Status:** accepted with the joint M2-C/M2-D implementation; the subsequent `moov`-verification hardening passed GitHub Actions Run #31 on Ubuntu, Windows, and macOS (16/16 tests per platform)
 
 No standalone 0.5.0 package was produced. The M2-C API is first delivered together with M2-D in library version 0.6.0.
 
@@ -68,4 +68,4 @@ Open saves the original cursor and restores it on success and failure. Restorati
 
 The C++ and pure C11 tests cover both FullBox versions, multiple Video/Audio/unknown-handler Tracks, large durations, fixed-point dimensions, packed language, unknown Boxes, missing and duplicate fields, invalid Track IDs, zero timescales, reserved fields, truncation, invalid sizes, parent overrun, arithmetic overflow, every metadata resource limit, invalid descriptors, forged descriptors naming a non-`moov` or nested Box, query failures, unavailable Input capabilities, and cursor-restoration failure. The real-media test also opens an independently generated two-Track MP4 through the public Metadata API.
 
-Local Release and ASan/UBSan validation pass 16/16 for the current tree. GitHub Actions Run #23 passed 15/15 on each of Ubuntu, Windows, and macOS for the initial joint implementation; that result does not cover the current hardening revision, whose CI run is pending.
+GitHub Actions Run #31 passed all 16 CTest targets on each of Ubuntu, Windows, and macOS (48/48 executions) for the `moov` and Data Reference hardening revision. This is cross-platform regression coverage, not full MP4 conformance certification.

@@ -35,6 +35,12 @@ typedef struct cme_mp4_sample_info {
     uint32_t flags; /* Reserved; currently zero. */
 } cme_mp4_sample_info;
 
+typedef struct cme_mp4_sample_description_info {
+    uint32_t format; /* Sample Entry FourCC, e.g. avc1 or mp4a. */
+    uint32_t data_reference_index; /* One-based dref index. */
+    uint64_t size; /* Complete Sample Entry size, including its 8-byte header. */
+} cme_mp4_sample_description_info;
+
 /* Defaults: one million samples/chunks per track, two million samples/chunks
  * total, 256 sample descriptions per track, 1,024 mdat Boxes, 100,000 top-level
  * Boxes, and 64 MiB per packet. Null option pointers select all defaults.
@@ -66,6 +72,25 @@ CME_API cme_status cme_mp4_demux_get_sample_info(
     uint32_t track_index,
     uint64_t sample_index,
     cme_mp4_sample_info* out_sample);
+/* Sample Description indices are one-based, matching ISO BMFF stsd/stsc.
+ * The raw entry includes its 8-byte size/type header and all child boxes.
+ * Codec-specific child boxes are returned unchanged; this API does not parse
+ * or validate their codec-specific payload syntax.
+ */
+CME_API cme_status cme_mp4_demux_get_sample_description_count(
+    const cme_mp4_demux* demux,
+    uint32_t track_index,
+    uint32_t* out_count);
+CME_API cme_status cme_mp4_demux_get_sample_description_info(
+    const cme_mp4_demux* demux,
+    uint32_t track_index,
+    uint32_t description_index,
+    cme_mp4_sample_description_info* out_description);
+CME_API cme_status cme_mp4_demux_read_sample_description(
+    const cme_mp4_demux* demux,
+    uint32_t track_index,
+    uint32_t description_index,
+    cme_buffer* destination);
 CME_API cme_status cme_mp4_demux_read_packet(
     const cme_mp4_demux* demux,
     cme_input* input,

@@ -2,7 +2,7 @@
 
 ## Current implementation status
 
-M0 repository/build foundation, M1 core primitives, M2-A Input streams, and M2-B top-level ISO BMFF Boxes are complete. M2-C Movie/Track metadata and M2-D Sample Table/Packet boundaries are implemented in library 0.6.0 with C ABI 2. The initial implementation passed GitHub Actions Run #23 on Ubuntu, Windows, and macOS with 15 tests per platform. The current hardening revision passes local Release, C11, CTest, ASan, and UBSan validation 16/16; CI for this revision is pending. CME is not a production media player.
+M0 repository/build foundation, M1 core primitives, M2-A Input streams, and M2-B top-level ISO BMFF Boxes are complete. M2-C Movie/Track metadata and M2-D Sample Table/Packet boundaries were introduced in library 0.6.0; the current library is 0.7.0 with C ABI 2 and adds M2-E Sample Description access. The initial implementation passed GitHub Actions Run #23 on Ubuntu, Windows, and macOS with 15 tests per platform. The M2-C/M2-D hardening revision passed GitHub Actions Run #31 on Ubuntu, Windows, and macOS with 16 tests per platform (48/48 executions). M2-E Sample Description access is implemented as an additive API and awaits its own CI run. CME is not a production media player.
 
 ## Pipeline
 
@@ -64,6 +64,13 @@ Container parsing does not decode compressed payloads. M2-D emits raw-media-time
 - Uses per-Track and aggregate Sample/Chunk limits, bounded Sample Description counts, bounded top-level/`mdat` counts, and a separate maximum Packet size.
 - Reads compressed bytes into a caller-owned `cme_buffer`; `cme_packet` borrows that Buffer and uses the Track media time base.
 - Does not resolve external Data References or parse codec configuration, `stss`, edit lists, or fragments.
+
+### Sample Description access (M2-E)
+
+- Retains the complete encoded Sample Entry bytes from each parsed `stsd` entry in Demux-owned storage.
+- Exposes one-based description enumeration, metadata (`format`, `data_reference_index`, byte size), and bounded copying into caller-owned Buffers.
+- The complete Sample Entry, including nested codec configuration Boxes, is returned unchanged. Codec-specific child payload syntax is not interpreted or validated in M2-E.
+- Data remains available after the input handle used to open Demux is destroyed.
 
 ### Codec and playback layers
 

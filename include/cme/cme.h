@@ -20,7 +20,7 @@ extern "C" {
 #endif
 
 #define CME_VERSION_MAJOR 0u
-#define CME_VERSION_MINOR 6u
+#define CME_VERSION_MINOR 7u
 #define CME_VERSION_PATCH 0u
 #define CME_ABI_VERSION 2u
 #define CME_ERROR_MESSAGE_CAPACITY 192u
