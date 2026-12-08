@@ -1,0 +1,217 @@
+name: Apply CME M3-B PES foundation
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cme-m3b-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Safely extract patch archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f CopyACGN-Media-Engine-m3b-update.zip
+          python - CopyACGN-Media-Engine-m3b-update.zip "$RUNNER_TEMP/cme-m3b-stage" <<'PY'
+          import shutil
+          import stat
+          import sys
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          archive_path = Path(sys.argv[1])
+          root = Path(sys.argv[2]).resolve()
+          root.mkdir(parents=True, exist_ok=True)
+          seen = set()
+          total_size = 0
+          with zipfile.ZipFile(archive_path) as archive:
+              members = archive.infolist()
+              if not members or len(members) > 80:
+                  raise SystemExit("Patch archive has an invalid number of entries")
+              for member in members:
+                  name = member.filename
+                  if not name or "\\" in name:
+                      raise SystemExit(f"Unsafe archive path: {name!r}")
+                  relative = PurePosixPath(name)
+                  if relative.is_absolute() or ".." in relative.parts or ":" in name:
+                      raise SystemExit(f"Unsafe archive path: {name!r}")
+                  if not relative.parts or relative.parts[0] != "cme_m3b_update":
+                      raise SystemExit(f"Unexpected archive root: {name!r}")
+                  mode = (member.external_attr >> 16) & 0xFFFF
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"Symlink entry is not allowed: {name!r}")
+                  if member.is_dir():
+                      continue
+                  if name in seen:
+                      raise SystemExit(f"Duplicate archive path: {name!r}")
+                  seen.add(name)
+                  total_size += member.file_size
+                  if total_size > 10 * 1024 * 1024:
+                      raise SystemExit("Patch archive expands beyond the 10 MiB safety limit")
+                  destination = root.joinpath(*relative.parts).resolve()
+                  if root not in destination.parents:
+                      raise SystemExit(f"Archive path escapes extraction directory: {name!r}")
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  with archive.open(member, "r") as source, destination.open("wb") as target:
+                      shutil.copyfileobj(source, target)
+          expected = root / "cme_m3b_update" / "apply_m3b.py"
+          payload = root / "cme_m3b_update" / "payload"
+          if not expected.is_file() or not (payload / "src" / "mpegts_pes.cpp").is_file():
+              raise SystemExit("Patch archive is missing required M3-B files")
+          PY
+
+      - name: Apply M3-B payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          python "$RUNNER_TEMP/cme-m3b-stage/cme_m3b_update/apply_m3b.py" \
+            "$GITHUB_WORKSPACE" \
+            "$RUNNER_TEMP/cme-m3b-stage/cme_m3b_update/payload"
+
+      - name: Configure
+        shell: bash
+        run: cmake -S . -B build -DCME_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release --parallel
+
+      - name: Verify CTest suite size
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build -C Release -N
+          ctest --test-dir build -C Release -N | grep -Eq 'Total Tests: 20'
+
+      - name: Test
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  commit:
+    name: Commit validated M3-B update
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify target branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "This patch workflow must be dispatched from main."
+            exit 1
+          fi
+
+      - name: Safely extract patch archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f CopyACGN-Media-Engine-m3b-update.zip
+          python - CopyACGN-Media-Engine-m3b-update.zip "$RUNNER_TEMP/cme-m3b-stage" <<'PY'
+          import shutil
+          import stat
+          import sys
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          archive_path = Path(sys.argv[1])
+          root = Path(sys.argv[2]).resolve()
+          root.mkdir(parents=True, exist_ok=True)
+          seen = set()
+          total_size = 0
+          with zipfile.ZipFile(archive_path) as archive:
+              members = archive.infolist()
+              if not members or len(members) > 80:
+                  raise SystemExit("Patch archive has an invalid number of entries")
+              for member in members:
+                  name = member.filename
+                  if not name or "\\" in name:
+                      raise SystemExit(f"Unsafe archive path: {name!r}")
+                  relative = PurePosixPath(name)
+                  if relative.is_absolute() or ".." in relative.parts or ":" in name:
+                      raise SystemExit(f"Unsafe archive path: {name!r}")
+                  if not relative.parts or relative.parts[0] != "cme_m3b_update":
+                      raise SystemExit(f"Unexpected archive root: {name!r}")
+                  mode = (member.external_attr >> 16) & 0xFFFF
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"Symlink entry is not allowed: {name!r}")
+                  if member.is_dir():
+                      continue
+                  if name in seen:
+                      raise SystemExit(f"Duplicate archive path: {name!r}")
+                  seen.add(name)
+                  total_size += member.file_size
+                  if total_size > 10 * 1024 * 1024:
+                      raise SystemExit("Patch archive expands beyond the 10 MiB safety limit")
+                  destination = root.joinpath(*relative.parts).resolve()
+                  if root not in destination.parents:
+                      raise SystemExit(f"Archive path escapes extraction directory: {name!r}")
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  with archive.open(member, "r") as source, destination.open("wb") as target:
+                      shutil.copyfileobj(source, target)
+          expected = root / "cme_m3b_update" / "apply_m3b.py"
+          payload = root / "cme_m3b_update" / "payload"
+          if not expected.is_file() or not (payload / "src" / "mpegts_pes.cpp").is_file():
+              raise SystemExit("Patch archive is missing required M3-B files")
+          PY
+
+      - name: Apply M3-B payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          python "$RUNNER_TEMP/cme-m3b-stage/cme_m3b_update/apply_m3b.py" \
+            "$GITHUB_WORKSPACE" \
+            "$RUNNER_TEMP/cme-m3b-stage/cme_m3b_update/payload"
+
+      - name: Remove uploaded patch archive
+        shell: bash
+        run: rm -f CopyACGN-Media-Engine-m3b-update.zip
+
+      - name: Commit changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "No M3-B changes were staged; refusing an empty commit."
+            exit 1
+          fi
+          git commit -m "feat: add MPEG-TS PES parsing and PTS/DTS"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
