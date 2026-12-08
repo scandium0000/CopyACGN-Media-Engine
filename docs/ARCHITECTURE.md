@@ -2,7 +2,7 @@
 
 ## Current implementation status
 
-M0 repository/build foundation, M1 core primitives, M2-A Input streams, and M2-B top-level ISO BMFF Boxes are complete. M2-C Movie/Track metadata and M2-D Sample Table/Packet boundaries were introduced in library 0.6.0; the current library is 0.7.0 with C ABI 2 and adds M2-E Sample Description access. The initial implementation passed GitHub Actions Run #23 on Ubuntu, Windows, and macOS with 15 tests per platform. The M2-C/M2-D hardening revision passed GitHub Actions Run #31 on Ubuntu, Windows, and macOS with 16 tests per platform (48/48 executions). M2-E Sample Description access is implemented as an additive API and awaits its own CI run. CME is not a production media player.
+M0 repository/build foundation, M1 core primitives, M2-A Input streams, M2-B top-level ISO BMFF Boxes, M2-C Movie/Track metadata, M2-D Sample Table/Packet boundaries, and M2-E Sample Description access are implemented. The current development version is 0.9.0 with C ABI 2. M3-A provides the initial 188-byte MPEG-TS Packet/PSI path and passed GitHub Actions Run #47 with 18 tests per platform (54/54 executions). M3-B adds PES assembly, PES header parsing, raw PTS/DTS extraction, and timestamp-aware `cme_packet` output; its cross-platform CI acceptance is pending. CME is not a production media player.
 
 ## Pipeline
 
@@ -10,15 +10,15 @@ M0 repository/build foundation, M1 core primitives, M2-A Input streams, and M2-B
 Application
   -> Public C ABI
   -> Input Streams (memory / file / callbacks)
-  -> ISO BMFF top-level Boxes (M2-B)
-  -> Movie and Track metadata (M2-C)
-  -> Sample Tables and compressed Packet boundaries (M2-D)
-  -> Codec Decoders (future)
-  -> Timeline and Synchronization (future)
+  -> ISO BMFF Boxes / Movie and Sample Tables
+  -> MPEG-TS Packet / PAT / PMT / PES
+  -> Common Packet descriptors
+  -> Codec Configuration and Bitstream parsing (future)
+  -> Decode / Timeline / Synchronization (future)
   -> Output Adapters (future)
 ```
 
-Container parsing does not decode compressed payloads. M2-D emits raw-media-timeline Packet timing; edit-list handling and playback scheduling remain separate responsibilities.
+Container parsing does not decode compressed payloads. MPEG-TS PTS/DTS are preserved as raw 33-bit 90 kHz values in M3-B; rollover unwrapping and PCR clock recovery remain future timeline responsibilities.
 
 ## Module boundaries
 
@@ -27,64 +27,46 @@ Container parsing does not decode compressed payloads. M2-D emits raw-media-time
 - Uses opaque handles, fixed-width integers, and C-compatible structs.
 - Defines ownership, lifetime, thread-safety, cursor, and error semantics explicitly.
 - Keeps ABI versioning independent from library release versioning.
-- Adds M2-C and M2-D functions without changing existing public structures, status values, or functions.
+- Adds APIs additively; existing public structures, status values, and functions remain compatible.
 - Packet/frame payload references remain borrowed; reference-counted ownership is future work.
 
 ### Input layer (M2-A)
 
 - Synchronous pull reads with explicit partial-read, EOF, WOULD_BLOCK, cancellation, and I/O-error semantics.
 - Memory Input copies source bytes; file Input accepts UTF-8 paths; callback Input adapts caller-owned sources.
-- Seek/tell and size are optional capabilities at the Input layer; ISO BMFF parsing requires all three.
+- Seek/tell and size are optional capabilities at the Input layer; current ISO BMFF and MPEG-TS demux paths require them.
 - A single Input handle requires external synchronization except cancellation against a blocking read.
 
-### ISO BMFF top-level parser (M2-B)
+### ISO BMFF layers (M2-B through M2-E)
 
-- Owns a separate enumeration cursor but borrows and controls Input while the parser object exists.
-- Enumerates top-level Boxes and validates 32-bit sizes, 64-bit extended sizes, size-zero-to-EOF Boxes, end offsets, and configured limits.
-- Parses `ftyp` brand metadata but not nested Boxes.
+- Top-level Box parsing validates 32-bit sizes, 64-bit extended sizes, size-zero-to-EOF Boxes, end offsets, and configured limits.
+- Movie parsing validates nested Box boundaries and required Movie/Track metadata.
+- Sample Table parsing maps compressed Samples to local `mdat` payload ranges with checked arithmetic.
+- Sample Description access returns complete encoded Sample Entry bytes unchanged; codec-specific children are interpreted by later modules.
 
-### Shared bounded Movie parser (M2-C/M2-D)
+### MPEG-TS Packet and PSI layer (M3-A)
 
-`src/mp4_movie.cpp` implements one internal bounded traversal used by both public layers. `mp4_metadata.cpp` exposes only M2-C metadata; `mp4_demux.cpp` adds M2-D Sample and Packet operations. This avoids divergent boundary rules or a second implementation of M2-B.
+- Detects and parses 188-byte TS packets, including adaptation fields and PCR.
+- Assembles PAT/PMT PSI sections, validates MPEG-2 CRC, enumerates programs and raw stream-type/PID metadata, and records continuity diagnostics.
+- Exposes bounded indexed TS payload reads while preserving the Input cursor.
+- Does not infer codecs from unknown stream types or private descriptors.
 
-- A caller-supplied `moov` descriptor is checked for internal consistency and file bounds. Both Metadata and Demux opens scan the actual input and require an exact type/header/size/payload/position match with a top-level `moov`.
-- Every nested Box is header-, size-, overflow-, parent-, and file-checked before parsing or skipping.
-- Size-zero nested Boxes terminate at their parent, not automatically at file EOF.
-- Recognized container depth, total nested Box count, Track count, and metadata bytes are independent limits.
-- Required fields are scope-aware: one `mvhd` per Movie and one `tkhd`/`mdhd`/`hdlr` per Track.
-- Open restores the Input cursor on every return after parsing starts. Result objects independently own their metadata and never destroy Input.
+### PES and common Packet layer (M3-B)
 
-### Sample Table and Packet layer (M2-D)
-
-- Parses `dinf`/`dref`, `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`; `stz2` is explicitly unsupported.
-- Accepts only version-0 self-contained `url ` Data References with flags `1` and no location payload. External or unknown reference types return `CME_STATUS_UNSUPPORTED` before Sample mapping.
-- Validates all Sample counts, Sample Description indices, and Data Reference indices before exposing Samples.
-- Expands Chunk mappings with checked absolute offsets and requires each non-empty Chunk to fit in one real `mdat` payload.
-- Checks signed PTS arithmetic and DTS accumulation before producing public `int64_t` timestamps.
-- Uses per-Track and aggregate Sample/Chunk limits, bounded Sample Description counts, bounded top-level/`mdat` counts, and a separate maximum Packet size.
-- Reads compressed bytes into a caller-owned `cme_buffer`; `cme_packet` borrows that Buffer and uses the Track media time base.
-- Does not resolve external Data References or parse codec configuration, `stss`, edit lists, or fragments.
-
-### Sample Description access (M2-E)
-
-- Retains the complete encoded Sample Entry bytes from each parsed `stsd` entry in Demux-owned storage.
-- Exposes one-based description enumeration, metadata (`format`, `data_reference_index`, byte size), and bounded copying into caller-owned Buffers.
-- The complete Sample Entry, including nested codec configuration Boxes, is returned unchanged. Codec-specific child payload syntax is not interpreted or validated in M2-E.
-- Data remains available after the input handle used to open Demux is destroyed.
+- Parses PES start codes, packet lengths, optional-header flags, and PTS/DTS marker-encoded 33-bit values.
+- Reassembles PES payloads across TS packets for one PID. Known packet lengths bound exact completion; zero-length PES packets end at the next same-PID payload start or end-of-input. Byte-equivalent retransmitted TS payloads are not appended twice.
+- Enforces caller-provided output limits and rejects transport, continuity, scrambling, and within-PES discontinuity failures explicitly.
+- Strips the PES header and emits elementary-stream bytes through a caller-owned Buffer and the existing common `cme_packet` descriptor.
+- Uses `1/90000` as the Packet time base. Timestamp rollover unwrapping, duration inference, PCR recovery, access-unit parsing, and keyframe inference are not performed.
+- Maps PMT stream enumeration to the Packet's flattened `stream_index`; unmapped PIDs use an explicit sentinel. Raw `stream_type` metadata remains available and unknown values are preserved.
 
 ### Codec and playback layers
 
 Codec implementations require independent license, provenance, profile, and patent reviews. Audio/video clocks, edit-list-adjusted timelines, bounded queues, seek/pause/EOS behavior, rendering, and Android adapters remain later stages.
 
-## Threading and memory rules
-
-No parser, Demux, or Input handle is internally safe for concurrent cursor operations. Movie/Demux queries are read-only, but Input calls must be externally synchronized. Every variable-sized allocation has an explicit limit. C++ exceptions are caught at public C ABI boundaries. Destruction of result objects never destroys borrowed Input or caller-owned Packet Buffers.
-
 ## M3 container expansion
 
-M3 adds independent MPEG-TS and fragmented ISO BMFF paths. The current M3-A implementation reads 188-byte TS packets, validates adaptation fields, assembles PAT/PMT sections, and exposes program/elementary PID metadata. PES assembly and HLS scheduling are later M3 stages.
-
-The M3-C fMP4/M4S path is intentionally separate from the existing non-fragmented MP4 Sample Table parser. It will consume an initialization segment (`ftyp` + fragmented `moov`/`mvex`) and per-segment `moof`/`traf`/`tfhd`/`tfdt`/`trun`/`mdat` structures. HLS `EXT-X-MAP` will bind media fragments to their initialization state. Both container paths will eventually emit the same container-independent Stream/Packet model.
+M3 has independent MPEG-TS and fragmented ISO BMFF paths. M3-A/M3-B currently cover 188-byte TS packets, PSI, PES assembly, and PTS/DTS metadata. M3-C will handle fMP4/M4S initialization and media fragments separately from the non-fragmented MP4 Sample Table parser. M3-D will parse HLS playlists and schedule `.ts` and fMP4 segments.
 
 A `.m4s` filename is only a hint. CME must validate fragment boxes and sample data ranges before treating a resource as an fMP4 media segment.
 

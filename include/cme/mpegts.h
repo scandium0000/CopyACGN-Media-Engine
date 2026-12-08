@@ -65,8 +65,42 @@ typedef struct cme_mpegts_packet_info {
     uint32_t payload_size;
 } cme_mpegts_packet_info;
 
+/* PES fields are parsed without decoding the elementary stream. PTS and DTS
+ * are raw 33-bit 90 kHz clock values; wraparound handling belongs to the
+ * timeline layer. pid is CME_MPEGTS_PES_PID_UNSPECIFIED when this structure
+ * comes from cme_mpegts_parse_pes_header rather than cme_mpegts_read_pes.
+ */
+typedef struct cme_mpegts_pes_info {
+    uint16_t pid;
+    uint16_t packet_length; /* Zero means unspecified; in Transport Streams H.222.0 permits this for video PES. */
+    uint8_t stream_id;
+    uint8_t scrambling_control;
+    uint8_t priority;
+    uint8_t data_alignment_indicator;
+    uint8_t copyright_flag;
+    uint8_t original_or_copy;
+    uint8_t pts_dts_flags;
+    uint8_t escr_flag;
+    uint8_t es_rate_flag;
+    uint8_t dsm_trick_mode_flag;
+    uint8_t additional_copy_info_flag;
+    uint8_t crc_flag;
+    uint8_t extension_flag;
+    uint8_t has_pts;
+    uint8_t has_dts;
+    uint8_t payload_size_known; /* Header-only parse: zero for unspecified length. read_pes sets this after assembly. */
+    uint8_t header_data_length;
+    uint8_t reserved[3];
+    uint64_t pts;
+    uint64_t dts;
+    uint64_t header_size;
+    uint64_t payload_size;
+} cme_mpegts_pes_info;
+
 #define CME_MPEGTS_PACKET_SIZE 188u
 #define CME_MPEGTS_NULL_PID 0x1FFFu
+#define CME_MPEGTS_PES_PID_UNSPECIFIED 0xFFFFu
+#define CME_MPEGTS_STREAM_INDEX_UNKNOWN 0xFFFFFFFFu
 
 /*
  * Opens and validates a seekable, known-size 188-byte MPEG-2 Transport Stream.
@@ -80,8 +114,9 @@ typedef struct cme_mpegts_packet_info {
  * call restores the Input cursor. Do not use the same Input concurrently.
  *
  * PAT and PMT section CRCs are verified. Unknown descriptors and stream types
- * are retained only as opaque stream_type/PID metadata; no PES or codec parsing
- * is performed here. Scrambled PSI payload is not interpreted.
+ * are retained only as opaque stream_type/PID metadata. PES parsing is exposed
+ * separately below; codec configuration and elementary-stream decoding are
+ * not performed by the MPEG-TS layer.
  */
 CME_API cme_status cme_mpegts_open(
     cme_input* input,
@@ -113,6 +148,38 @@ CME_API cme_status cme_mpegts_read_packet(
     uint64_t packet_index,
     cme_mpegts_packet_info* out_packet,
     cme_buffer* payload_destination);
+
+/* Parse one PES header from the beginning of pes_data. A short buffer returns
+ * CME_STATUS_WOULD_BLOCK without setting an error diagnostic. A malformed
+ * header returns CME_STATUS_BITSTREAM_ERROR. No payload bytes are copied.
+ */
+CME_API cme_status cme_mpegts_parse_pes_header(
+    const uint8_t* pes_data,
+    uint64_t pes_data_size,
+    cme_mpegts_pes_info* out_info);
+
+/* Assemble the PES beginning at first_packet_index from TS payloads sharing
+ * that PID. The first packet must have payload_unit_start_indicator set.
+ * The PES header is removed; only bytes following it are written to
+ * payload_destination. The destination's max_capacity bounds returned data;
+ * intermediate assembly is capped at that limit plus fixed header/TS staging.
+ *
+ * out_next_packet_index is the first packet not consumed: the next PES start
+ * on this PID when packet_length is zero, the packet after the final packet
+ * when packet_length is specified, or packet_count at end of input. A zero
+ * PES_packet_length is permitted by H.222.0 only for video elementary streams
+ * in Transport Streams; this codec-agnostic API does not enforce that PMT rule.
+ * Byte-equivalent duplicate TS payload packets are skipped. The Input cursor
+ * is preserved. Scrambled or damaged PES packets fail explicitly.
+ */
+CME_API cme_status cme_mpegts_read_pes(
+    const cme_mpegts_parser* parser,
+    cme_input* input,
+    uint64_t first_packet_index,
+    cme_mpegts_pes_info* out_info,
+    cme_buffer* payload_destination,
+    cme_packet* out_packet,
+    uint64_t* out_next_packet_index);
 
 #ifdef __cplusplus
 }

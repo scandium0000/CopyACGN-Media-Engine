@@ -47,17 +47,15 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [x] Map Samples into actual `mdat` payload ranges.
 - [x] Emit compressed Packets with raw-media-timeline PTS/DTS into bounded caller-owned Buffers.
 - [x] Add per-Track and aggregate Sample/Chunk limits and pure C11 Packet tests.
-- [x] Initial joint implementation: GitHub Actions Run #23 passed Ubuntu, Windows, and macOS with 15/15 tests per platform.
-- [x] Current hardening revision: GitHub Actions Run #31 passed 16/16 on each of Ubuntu, Windows, and macOS (48/48 executions).
 - [x] Current hardening CI: Run #31 passed 16/16 on Ubuntu, Windows, and macOS (48/48 executions).
 
-## M2-E — Sample Description access — implementation prepared; CI pending
+## M2-E — Sample Description access — accepted 2026-12-08
 
 - [x] Preserve complete raw Sample Entry records from `stsd` in Demux-owned storage.
 - [x] Expose one-based Sample Description count and metadata queries.
 - [x] Expose bounded copying of full Sample Entry bytes into caller-owned Buffers.
 - [x] Add C++ and pure C11 tests for metadata, raw bytes, one-based indexing, and buffer bounds.
-- [ ] Run and review the current M2-E revision on Ubuntu, Windows, and macOS.
+- [x] Cross-platform CI: Run #39 passed 16/16 tests per platform (48/48 executions).
 - [ ] Keep codec-specific child-box parsing and decoder configuration interpretation in codec-specific follow-up work.
 
 ## Near-term ISO BMFF hardening
@@ -67,7 +65,7 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [ ] Design Edit List, `stss`, external Data Reference resolution, encryption, and Fragmented MP4 behavior in separate scoped stages.
 - [ ] Evaluate additional fuzzing for nested metadata and Sample Tables.
 
-## M3-A — MPEG-TS Packet and PSI foundation
+## M3-A — MPEG-TS Packet and PSI foundation — accepted 2026-12-08
 
 - [x] 188-byte TS packet synchronization and header parsing.
 - [x] Adaptation-field bounds, PCR extraction, discontinuity and random-access flags.
@@ -76,14 +74,16 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [x] Per-PID continuity-counter diagnostics.
 - [x] Bounded packet payload extraction through the shared Input/Buffer APIs.
 - [x] C++ and pure C11 API tests.
-- [ ] GitHub CI acceptance on Ubuntu, Windows, and macOS.
+- [x] GitHub Actions Run #47 passed 18/18 tests on Ubuntu, Windows, and macOS (54/54 executions).
 
-## M3-B — PES and common elementary-stream packet model
+## M3-B — PES assembly and timestamp-aware Packet output — implementation prepared; CI pending
 
-- [ ] Assemble PES payloads across TS packets, with bounded memory and explicit discontinuity behavior.
-- [ ] Parse PES headers and PTS/DTS (including marker-bit and 33-bit wrap validation).
-- [ ] Expose packetized elementary streams through a container-independent Stream/Packet model.
-- [ ] Keep codec identification separate from decoding and preserve unknown stream types.
+- [x] Assemble PES payloads across TS packets, with bounded memory, PID filtering, continuity checks, and explicit discontinuity handling.
+- [x] Parse PES headers and PTS/DTS, validating marker bits and preserving the raw 33-bit 90 kHz values. Rollover unwrapping is deferred.
+- [x] Expose assembled elementary-stream bytes through the common `cme_packet` model with time base `1/90000` and explicit unknown timestamps/duration.
+- [x] Preserve PMT stream ordering for `stream_index`; unknown/unmapped PIDs use a dedicated sentinel. Unknown stream types remain raw and are not guessed into codecs.
+- [x] Add C++ and pure C11 tests for PES parsing, assembly, timestamps, bounds, and malformed inputs.
+- [ ] Cross-platform CI acceptance on Ubuntu, Windows, and macOS.
 
 ## M3-C — Fragmented MP4 / M4S
 
@@ -123,7 +123,6 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [ ] ASS style/layout/rendering subsystem.
 - [ ] Audio/video clocks, timestamp normalization, bounded queues, seek/pause/EOS.
 - [ ] Android output adapters and later desktop platform adapters.
-
 
 ## Release rule
 

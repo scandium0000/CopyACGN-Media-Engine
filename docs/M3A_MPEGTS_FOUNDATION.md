@@ -4,11 +4,12 @@
 
 - CME library version: `0.8.0`
 - C ABI version: `2` (additive API only)
-- New public header: `include/cme/mpegts.h`
-- New implementation: `src/mpegts.cpp`
+- Public header: `include/cme/mpegts.h`
+- Implementation: `src/mpegts.cpp`
 - Runtime dependencies: none added
+- Status: accepted 2026-12-08; GitHub Actions Run #47 passed 18/18 tests on Ubuntu, Windows, and macOS (54/54 executions)
 
-M3-A adds an initial, bounded MPEG-2 Transport Stream reader. It is the first container path for HLS `.ts` media segments. It does not yet assemble PES packets or decode elementary streams.
+M3-A adds an initial, bounded MPEG-2 Transport Stream reader. It is the first container path for HLS `.ts` media segments. It parses TS packets and PSI metadata but does not itself decode elementary streams.
 
 ## Implemented
 
@@ -33,7 +34,7 @@ Program and stream indexes are zero-based. `program_number`, `pmt_pid`, `pcr_pid
 
 - Supports 188-byte MPEG-TS packets only. 192-byte M2TS and 204-byte Reed-Solomon packet forms are not supported.
 - Requires a seekable Input with a known size; live/non-seekable streaming is deferred.
-- Does not parse PES headers, assemble access units, interpret PTS/DTS from PES, or expose elementary-stream packets.
+- M3-A alone does not parse PES headers, assemble PES payloads, or interpret PTS/DTS. These are added by M3-B.
 - Does not retain or interpret descriptors; PMT descriptors are bounds-checked and skipped.
 - Scrambled PSI is not interpreted. Conditional access, decryption, and DRM are out of scope.
 - Does not parse HLS playlists or fetch segment resources.
@@ -49,11 +50,9 @@ Program and stream indexes are zero-based. `program_number`, `pmt_pid`, `pcr_pid
 
 Callers can reduce or raise the configurable limits within hard caps: 67,108,864 packets, 65,535 programs, 8,191 streams per program, and 1,048,576 total streams. PSI sections remain capped at 1,024 bytes.
 
-## Test coverage
+## Test coverage and acceptance
 
-The new C++ tests cover PAT/PMT parsing, section CRC verification, stream enumeration, payload extraction, PCR/adaptation-only structure, continuity gaps, leading-prefix synchronization, cursor restoration, bounds, and malformed packet rejection. A separate C11 test exercises the public ABI. Existing project tests remain in the CMake suite.
-
-Compilation and local tests are not GitHub CI acceptance. This milestone is accepted only after the repository's Ubuntu, Windows, and macOS Actions jobs pass.
+The C++ tests cover PAT/PMT parsing, section CRC verification, stream enumeration, payload extraction, PCR/adaptation-only structure, continuity gaps, leading-prefix synchronization, cursor restoration, bounds, and malformed packet rejection. A separate C11 test exercises the public ABI. GitHub Actions Run #47 passed 18/18 CTest targets on Ubuntu, Windows, and macOS (54/54 executions).
 
 ## M4S/fMP4 integration plan
 

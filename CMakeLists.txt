@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CopyACGNMediaEngine
-    VERSION 0.8.0
+    VERSION 0.9.0
     DESCRIPTION "Standalone media engine for CopyACGN and other applications"
     LANGUAGES C CXX
 )
@@ -17,6 +17,7 @@ add_library(cme_core SHARED
     src/mp4_metadata.cpp
     src/mp4_demux.cpp
     src/mpegts.cpp
+    src/mpegts_pes.cpp
 )
 
 add_library(CME::Core ALIAS cme_core)
@@ -152,6 +153,20 @@ if(CME_BUILD_TESTS)
     )
     target_link_libraries(cme_test_mpegts_c PRIVATE CME::Core)
     add_test(NAME cme.mpegts_c_api COMMAND cme_test_mpegts_c)
+
+    add_executable(cme_test_mpegts_pes tests/test_mpegts_pes.cpp)
+    target_compile_features(cme_test_mpegts_pes PRIVATE cxx_std_20)
+    target_link_libraries(cme_test_mpegts_pes PRIVATE CME::Core)
+    add_test(NAME cme.mpegts_pes COMMAND cme_test_mpegts_pes)
+
+    add_executable(cme_test_mpegts_pes_c tests/test_mpegts_pes_c.c)
+    set_target_properties(cme_test_mpegts_pes_c PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED YES
+        LINKER_LANGUAGE CXX
+    )
+    target_link_libraries(cme_test_mpegts_pes_c PRIVATE CME::Core)
+    add_test(NAME cme.mpegts_pes_c_api COMMAND cme_test_mpegts_pes_c)
 endif()
 
 if(CME_BUILD_FUZZERS)
