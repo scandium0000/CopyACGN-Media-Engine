@@ -1,0 +1,102 @@
+name: Apply CME M3-A regression fix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cme-m3a-fix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply-build-test:
+    name: Apply fix, build, and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify base and archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f CopyACGN-Media-Engine-m3a-fix-r2.zip
+          grep -q 'VERSION 0.8.0' CMakeLists.txt
+          grep -q '#define CME_VERSION_MINOR 8u' include/cme/cme.h
+          test -f tests/test_c_api.c
+
+      - name: Safely extract the fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cme-m3a-fix"
+          python3 - CopyACGN-Media-Engine-m3a-fix-r2.zip "$RUNNER_TEMP/cme-m3a-fix" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import stat, sys, zipfile
+          archive_path = Path(sys.argv[1])
+          destination = Path(sys.argv[2]).resolve()
+          expected = {
+              "cme_m3a_fix_r2/payload/tests/test_c_api.c",
+              "cme_m3a_fix_r2/payload/.github/workflows/ci.yml",
+              "cme_m3a_fix_r2/README.md",
+          }
+          with zipfile.ZipFile(archive_path) as archive:
+              names, total = set(), 0
+              for item in archive.infolist():
+                  path = PurePosixPath(item.filename)
+                  mode = item.external_attr >> 16
+                  if path.is_absolute() or ".." in path.parts or "\\" in item.filename:
+                      raise SystemExit(f"Unsafe path: {item.filename}")
+                  if not path.parts or path.parts[0] != "cme_m3a_fix_r2":
+                      raise SystemExit(f"Unexpected path: {item.filename}")
+                  if stat.S_ISLNK(mode) or stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR):
+                      raise SystemExit(f"Unsupported entry: {item.filename}")
+                  names.add(item.filename)
+                  total += item.file_size
+                  if total > 262144:
+                      raise SystemExit("Archive size limit exceeded")
+              if names != expected:
+                  raise SystemExit(f"Unexpected archive entries: {sorted(names)}")
+              archive.extractall(destination)
+          src = destination / "cme_m3a_fix_r2/payload/tests/test_c_api.c"
+          if '"0.8.0"' not in src.read_text(encoding="utf-8"):
+              raise SystemExit("0.8.0 assertion not found")
+          PY
+
+      - name: Apply regression fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/cme-m3a-fix/cme_m3a_fix_r2/payload/tests/test_c_api.c" tests/test_c_api.c
+          git diff --check
+          grep -q '"0.8.0"' tests/test_c_api.c
+
+      - name: Configure, build, and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCME_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Commit regression fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rm -f --ignore-unmatch CopyACGN-Media-Engine-m3a-fix-r2.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tests/test_c_api.c
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "fix: update C API version assertion for 0.8.0"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
