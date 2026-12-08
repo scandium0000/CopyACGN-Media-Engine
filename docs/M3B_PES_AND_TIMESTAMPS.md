@@ -7,7 +7,7 @@
 - Public API: `include/cme/mpegts.h`
 - New implementation: `src/mpegts_pes.cpp`
 - Runtime dependencies: none added
-- Acceptance status: implementation and test suite prepared; cross-platform CI review pending
+- Acceptance status: accepted 2026-12-08; M3-B apply workflow passed 20/20 tests on Ubuntu, Windows, and macOS
 
 ## Implemented behavior
 
@@ -70,4 +70,4 @@ The PES syntax, special `stream_id` cases, optional-header flags, marker bits, 3
 
 The new C++ suite covers PTS-only and PTS+DTS extraction, special stream IDs, incomplete headers, malformed prefixes and marker bits, forbidden PTS/DTS flags, early detection of impossible packet lengths, ESCR/PES-extension bounds and reserved bits, TS stuffing validation, exact assembly across multiple TS packets, PID-to-common-stream-index mapping, zero-length PES termination at the next PES start, Input cursor preservation, truncated input, and destination-size enforcement. A pure C11 test verifies the new public header and PES timestamp API.
 
-Compilation and local isolated tests do not constitute GitHub CI acceptance. M3-B is accepted only after all CTest targets pass on Ubuntu, Windows, and macOS.
+M3-B was accepted after the apply workflow completed full CMake builds and all 20 CTest targets on Ubuntu, Windows, and macOS.

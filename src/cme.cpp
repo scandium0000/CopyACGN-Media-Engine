@@ -141,7 +141,7 @@ extern "C" CME_API cme_version cme_get_version(void) {
 
 extern "C" CME_API const char* cme_get_version_string(void) {
     clear_error();
-    return "0.9.0";
+    return "0.10.0";
 }
 
 extern "C" CME_API std::uint32_t cme_get_abi_version(void) {

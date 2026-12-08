@@ -76,23 +76,24 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [x] C++ and pure C11 API tests.
 - [x] GitHub Actions Run #47 passed 18/18 tests on Ubuntu, Windows, and macOS (54/54 executions).
 
-## M3-B — PES assembly and timestamp-aware Packet output — implementation prepared; CI pending
+## M3-B — PES assembly and timestamp-aware Packet output — accepted 2026-12-08
 
 - [x] Assemble PES payloads across TS packets, with bounded memory, PID filtering, continuity checks, and explicit discontinuity handling.
 - [x] Parse PES headers and PTS/DTS, validating marker bits and preserving the raw 33-bit 90 kHz values. Rollover unwrapping is deferred.
 - [x] Expose assembled elementary-stream bytes through the common `cme_packet` model with time base `1/90000` and explicit unknown timestamps/duration.
 - [x] Preserve PMT stream ordering for `stream_index`; unknown/unmapped PIDs use a dedicated sentinel. Unknown stream types remain raw and are not guessed into codecs.
 - [x] Add C++ and pure C11 tests for PES parsing, assembly, timestamps, bounds, and malformed inputs.
-- [ ] Cross-platform CI acceptance on Ubuntu, Windows, and macOS.
+- [x] Apply workflow Run #1 passed 20/20 CTest targets on Ubuntu, Windows, and macOS (60/60 executions).
 
-## M3-C — Fragmented MP4 / M4S
+## M3-C — Fragmented MP4 / M4S — accepted 2026-12-08
 
-- [ ] Parse initialization segments (`ftyp` + fragmented `moov` with `mvex`/`trex`).
-- [ ] Bind media fragments to the applicable initialization state.
-- [ ] Parse `styp`, `moof`, `traf`, `tfhd`, `tfdt`, `trun`, and `mdat`.
-- [ ] Resolve fragment sample offsets/timing/defaults with checked arithmetic and resource limits.
-- [ ] Enforce M4S/HLS constraints: `tfdt`, movie-fragment-relative addressing, local data only, and complete sample-to-`mdat` mapping.
-- [ ] Test multi-track fragments, multiple runs, default inheritance, timestamp continuity, truncation, and malformed offsets.
+- [x] Parse `iso6`-or-newer initialization segments with `ftyp`, `moov`, Track metadata, empty Sample Tables, `mvex`, and one `trex` per Track.
+- [x] Bind each media-fragment parse to an explicitly supplied initialization state and validate `track_ID` / Sample Description mappings.
+- [x] Parse optional `styp`, one `moof`, `mfhd`, one or more `traf`, `tfhd`, mandatory `tfdt`, `trun`, and one or more following `mdat` Boxes.
+- [x] Resolve multi-run sample offsets, DTS/PTS, durations, sizes, flags, and defaults (`trun` → `tfhd` → `trex`) with checked arithmetic and configurable limits.
+- [x] Enforce movie-fragment-relative addressing, local self-contained references, clear Sample Entries, complete sample-to-`mdat` mapping, and non-overlapping data ranges.
+- [x] Test multiple Tracks/`traf` Boxes, multiple `trun` runs, multiple `mdat` Boxes, default inheritance, signed composition offsets, packet reads, cursor restoration, truncation, and malformed offsets.
+- [x] Apply workflow completed 22/22 CTest targets on Ubuntu, Windows, and macOS (66/66 executions).
 
 ## M3-D — HLS playlist and segment scheduler
 

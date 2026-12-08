@@ -2,7 +2,7 @@
 
 ## Current implementation status
 
-M0 repository/build foundation, M1 core primitives, M2-A Input streams, M2-B top-level ISO BMFF Boxes, M2-C Movie/Track metadata, M2-D Sample Table/Packet boundaries, and M2-E Sample Description access are implemented. The current development version is 0.9.0 with C ABI 2. M3-A provides the initial 188-byte MPEG-TS Packet/PSI path and passed GitHub Actions Run #47 with 18 tests per platform (54/54 executions). M3-B adds PES assembly, PES header parsing, raw PTS/DTS extraction, and timestamp-aware `cme_packet` output; its cross-platform CI acceptance is pending. CME is not a production media player.
+M0 through M2-E and M3-A/M3-B are implemented. The current development version is 0.10.0 with C ABI 2. M3-A's 18-test suite and M3-B's 20-test suite have passed their respective three-platform apply/CI validation. M3-C adds bounded Fragmented MP4/M4S initialization and media-fragment parsing with checked sample mapping and common Packet output. CME is not a production media player.
 
 ## Pipeline
 
@@ -12,6 +12,7 @@ Application
   -> Input Streams (memory / file / callbacks)
   -> ISO BMFF Boxes / Movie and Sample Tables
   -> MPEG-TS Packet / PAT / PMT / PES
+  -> Fragmented ISO BMFF Initialization / Movie Fragments
   -> Common Packet descriptors
   -> Codec Configuration and Bitstream parsing (future)
   -> Decode / Timeline / Synchronization (future)
@@ -60,13 +61,24 @@ Container parsing does not decode compressed payloads. MPEG-TS PTS/DTS are prese
 - Uses `1/90000` as the Packet time base. Timestamp rollover unwrapping, duration inference, PCR recovery, access-unit parsing, and keyframe inference are not performed.
 - Maps PMT stream enumeration to the Packet's flattened `stream_index`; unmapped PIDs use an explicit sentinel. Raw `stream_type` metadata remains available and unknown values are preserved.
 
+### Fragmented ISO BMFF / M4S layer (M3-C)
+
+- Parses an `iso6`-or-newer initialization `ftyp` plus `moov` with Track metadata, empty Sample Tables, local `dref` entries, and one `trex` per Track.
+- Parses one `moof` per media segment, including `mfhd`, `traf`, `tfhd`, `tfdt`, and one or more `trun` Boxes; optional `styp` brand compatibility is checked.
+- Resolves per-sample duration/size/flags through `trun`, `tfhd`, and `trex` precedence. Composition offsets follow `trun` version 0 unsigned/version 1 signed semantics.
+- Uses `tfdt` decode time and media-timescale units to produce `cme_packet` PTS/DTS/duration.
+- Enforces movie-fragment-relative addressing, rejects explicit `base_data_offset`, checks all Sample ranges against one `mdat` payload, and rejects overlaps/external data/encryption metadata.
+- Requires the caller to supply the associated initialization state for each media segment. `EXT-X-MAP` parsing and segment scheduling remain M3-D responsibilities.
+- Parses the complete bounded segment into temporary memory (64 MiB initialization / 256 MiB media defaults), then retains only sample indexes. Packet reads re-read the requested byte range from the same unmodified Input and restore its cursor.
+- Edit Lists, codec configuration, decryption, DRM, decoding, playback clocks, and cross-fragment timeline continuity are not implemented.
+
 ### Codec and playback layers
 
 Codec implementations require independent license, provenance, profile, and patent reviews. Audio/video clocks, edit-list-adjusted timelines, bounded queues, seek/pause/EOS behavior, rendering, and Android adapters remain later stages.
 
 ## M3 container expansion
 
-M3 has independent MPEG-TS and fragmented ISO BMFF paths. M3-A/M3-B currently cover 188-byte TS packets, PSI, PES assembly, and PTS/DTS metadata. M3-C will handle fMP4/M4S initialization and media fragments separately from the non-fragmented MP4 Sample Table parser. M3-D will parse HLS playlists and schedule `.ts` and fMP4 segments.
+M3 has independent MPEG-TS and fragmented ISO BMFF paths. M3-A/M3-B cover 188-byte TS packets, PSI, PES assembly, and PTS/DTS metadata. M3-C now handles the initial fMP4/M4S initialization and media-fragment subset separately from the non-fragmented MP4 Sample Table parser. M3-D will parse HLS playlists, resolve `EXT-X-MAP`, and schedule `.ts` and fMP4 segments.
 
 A `.m4s` filename is only a hint. CME must validate fragment boxes and sample data ranges before treating a resource as an fMP4 media segment.
 
