@@ -1,6 +1,6 @@
 # CopyACGN Media Engine (CME)
 
-**Standalone Apache-2.0 media-engine project.** Library version 0.7.0, C ABI version 2. M0, M1, M2-A, and M2-B are complete. M2-C/M2-D hardening passed GitHub Actions Run #31 on Ubuntu, Windows, and macOS with 16 CTest targets per platform (48/48 executions). M2-E adds bounded access to complete encoded Sample Entries; CI for the M2-E revision is pending.
+**Standalone Apache-2.0 media-engine project.** Library version 0.8.0, C ABI version 2. M0, M1, and M2-A through M2-E are implemented. M3-A adds an initial bounded 188-byte MPEG-TS reader with PAT/PMT parsing; the M3-A revision awaits cross-platform CI acceptance.
 
 ## Current implementation
 
@@ -12,7 +12,8 @@
 - Sample Tables `stsd`, `stts`, `ctts`, `stsc`, `stsz`, `stco`, and `co64`, plus `dinf`/`dref` validation for local self-contained media data.
 - Bounded Sample/Chunk expansion, `mdat` range validation, raw-media-timeline PTS/DTS, and compressed Packet reads into caller-owned `cme_buffer` objects.
 - One-based Sample Description enumeration and copying of complete raw Sample Entry records, including codec-specific child boxes, from Demux-owned metadata.
-- Independent limits for Boxes, nesting, metadata bytes, Tracks, Samples, Chunks, Sample Descriptions, `mdat` Boxes, and Packet size.
+- Independent limits for Boxes, nesting, metadata bytes, Tracks, Samples, Chunks, Sample Descriptions, `mdat` Boxes, Packet size, TS packets, programs, and elementary streams.
+- Initial MPEG-TS support: 188-byte packet parsing, adaptation fields/PCR, PAT/PMT PSI assembly and CRC validation, program/stream enumeration, continuity diagnostics, and bounded packet-payload extraction.
 
 ## Scope and limitations
 
@@ -32,7 +33,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The current tree contains 16 CTest targets, including pure C11 Metadata and Demux API tests, Sample Description access checks, and `cme.mp4_real_media`. The latter decodes a checked-in Base64 representation of an FFmpeg-generated two-Track MP4 and verifies all nine Sample boundaries and compressed Packet payloads against independent FFprobe expectations; FFmpeg is not a build, test, or runtime dependency. Local GCC Release and ASan/UBSan validation pass 16/16. The initial 15-target implementation passed GitHub Actions Run #23; the current hardening revision passed Run #31 with 16/16 tests on Ubuntu, Windows, and macOS (48/48 executions).
+The current tree contains 18 CTest targets, including pure C11 Metadata, Demux, and MPEG-TS API tests, Sample Description access checks, and `cme.mp4_real_media`. The latter decodes a checked-in Base64 representation of an FFmpeg-generated two-Track MP4 and verifies all nine Sample boundaries and compressed Packet payloads against independent FFprobe expectations; FFmpeg is not a build, test, or runtime dependency. Local GCC Release and ASan/UBSan validation pass 16/16. The initial 15-target implementation passed GitHub Actions Run #23; the current hardening revision passed Run #31 with 16/16 tests on Ubuntu, Windows, and macOS (48/48 executions).
 
 ## Repository structure
 
@@ -55,8 +56,8 @@ Milestone details:
 
 ## 项目简介
 
-CopyACGN Media Engine（CME）是一个独立开发的 Apache-2.0 音视频基础设施项目。当前版本为 0.7.0，C ABI 保持版本 2。
+CopyACGN Media Engine（CME）是一个独立开发的 Apache-2.0 音视频基础设施项目。当前版本为 0.8.0，C ABI 保持版本 2。
 
 本次增量实现包括 M2-C 的 Movie/Track 元数据，以及 M2-D 的 Sample Table、样本边界、DTS/PTS 和压缩 Packet 读取。旧有 M1、M2-A、M2-B 功能保持兼容，所有可变长度表和 Packet 都有独立资源上限。
 
-目前仍不支持 Fragmented MP4、Edit List、外部 Data Reference 解析、关键帧表、编码配置解释、解码或播放；只有经过验证的本地 self-contained `url ` 引用会被接受，外部引用明确返回 `CME_STATUS_UNSUPPORTED`。M2-C/M2-D 加固版本已在 GitHub Actions Run #31 的 Ubuntu、Windows、macOS 上各通过 16 项测试（48/48 次执行）。M2-E 增加了原始 Sample Entry 读取接口；其三平台 CI 仍需单独验收。
+目前仍不支持 Fragmented MP4、Edit List、外部 Data Reference 解析、关键帧表、编码配置解释、解码或播放；只有经过验证的本地 self-contained `url ` 引用会被接受，外部引用明确返回 `CME_STATUS_UNSUPPORTED`。M2-C/M2-D 加固版本已在 GitHub Actions Run #31 的 Ubuntu、Windows、macOS 上各通过 16 项测试（48/48 次执行）。M2-E 已提供原始 Sample Entry 读取接口。M3-A 新增 188 字节 MPEG-TS 读取、PAT/PMT 解析和 Packet Payload 读取；当前尚未实现 PES、HLS 或 fMP4/M4S。

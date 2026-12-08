@@ -67,23 +67,63 @@ A milestone is complete only after implementation, tests, documentation, and CI 
 - [ ] Design Edit List, `stss`, external Data Reference resolution, encryption, and Fragmented MP4 behavior in separate scoped stages.
 - [ ] Evaluate additional fuzzing for nested metadata and Sample Tables.
 
-## M3 — First codec implementation
+## M3-A — MPEG-TS Packet and PSI foundation
 
-- [ ] Select a codec after demand, complexity, license, and patent reviews.
-- [ ] Define a narrow profile/level/bit-depth subset and conformance vectors.
+- [x] 188-byte TS packet synchronization and header parsing.
+- [x] Adaptation-field bounds, PCR extraction, discontinuity and random-access flags.
+- [x] PAT/PMT PSI section assembly, pointer-field handling, MPEG-2 CRC validation.
+- [x] Program, PMT PID, PCR PID, elementary PID, and raw stream-type enumeration.
+- [x] Per-PID continuity-counter diagnostics.
+- [x] Bounded packet payload extraction through the shared Input/Buffer APIs.
+- [x] C++ and pure C11 API tests.
+- [ ] GitHub CI acceptance on Ubuntu, Windows, and macOS.
 
-## M4 — Audio/video scheduling
+## M3-B — PES and common elementary-stream packet model
 
-- [ ] Clock model, edit-aware PTS/DTS handling, bounded queues, seek/pause/EOS behavior.
+- [ ] Assemble PES payloads across TS packets, with bounded memory and explicit discontinuity behavior.
+- [ ] Parse PES headers and PTS/DTS (including marker-bit and 33-bit wrap validation).
+- [ ] Expose packetized elementary streams through a container-independent Stream/Packet model.
+- [ ] Keep codec identification separate from decoding and preserve unknown stream types.
 
-## M5 — Android adapter
+## M3-C — Fragmented MP4 / M4S
 
-- [ ] Finalize adapter requirements from the separate CopyACGN playback experiment.
-- [ ] Define NDK build, Surface/audio-buffer contracts, and lifecycle tests.
+- [ ] Parse initialization segments (`ftyp` + fragmented `moov` with `mvex`/`trex`).
+- [ ] Bind media fragments to the applicable initialization state.
+- [ ] Parse `styp`, `moof`, `traf`, `tfhd`, `tfdt`, `trun`, and `mdat`.
+- [ ] Resolve fragment sample offsets/timing/defaults with checked arithmetic and resource limits.
+- [ ] Enforce M4S/HLS constraints: `tfdt`, movie-fragment-relative addressing, local data only, and complete sample-to-`mdat` mapping.
+- [ ] Test multi-track fragments, multiple runs, default inheritance, timestamp continuity, truncation, and malformed offsets.
 
-## M6 — Other platforms and expansion
+## M3-D — HLS playlist and segment scheduler
 
-- [ ] Evaluate additional containers, codecs, subtitles, and streaming protocols from measured demand.
+- [ ] Parse Master and Media Playlists, including variant and rendition relationships.
+- [ ] Parse media sequence, discontinuity sequence, target duration, `EXTINF`, byte ranges, and end-list/live semantics.
+- [ ] Parse `EXT-X-MAP` and bind each fMP4 media segment to the correct initialization segment.
+- [ ] Route `.ts` and fMP4 segments to their respective demuxers through a common packet interface.
+- [ ] Define bounded download/append queues and clean discontinuity/seek behavior.
+- [ ] Treat encryption and DRM as separately scoped work; never imply decryption support from playlist parsing.
+
+## M4 — Codec configuration and bitstream parsing
+
+- [ ] Build a common Codec Parameters model.
+- [ ] Parse AVC/HEVC/AV1 and AAC/FLAC configuration records independently.
+- [ ] Record Profile, Level, Tier, bit depth, chroma format, channel layout, and codec extradata.
+- [ ] Establish licensed/provenance-reviewed conformance vectors before claiming format support.
+
+## M5 — Software and hardware decode/encode backends
+
+- [ ] Add independent decode and encode capability matrices.
+- [ ] Add software decoder implementations by codec/profile subset.
+- [ ] Add platform hardware acceleration adapters without coupling them to demuxers.
+- [ ] Verify output against independent reference decoders and conformance vectors.
+
+## M6 — Subtitle, timeline, and output systems
+
+- [ ] SRT, ASS/SSA, and WebVTT parsers and cue models.
+- [ ] ASS style/layout/rendering subsystem.
+- [ ] Audio/video clocks, timestamp normalization, bounded queues, seek/pause/EOS.
+- [ ] Android output adapters and later desktop platform adapters.
+
 
 ## Release rule
 

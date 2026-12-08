@@ -80,6 +80,14 @@ Codec implementations require independent license, provenance, profile, and pate
 
 No parser, Demux, or Input handle is internally safe for concurrent cursor operations. Movie/Demux queries are read-only, but Input calls must be externally synchronized. Every variable-sized allocation has an explicit limit. C++ exceptions are caught at public C ABI boundaries. Destruction of result objects never destroys borrowed Input or caller-owned Packet Buffers.
 
+## M3 container expansion
+
+M3 adds independent MPEG-TS and fragmented ISO BMFF paths. The current M3-A implementation reads 188-byte TS packets, validates adaptation fields, assembles PAT/PMT sections, and exposes program/elementary PID metadata. PES assembly and HLS scheduling are later M3 stages.
+
+The M3-C fMP4/M4S path is intentionally separate from the existing non-fragmented MP4 Sample Table parser. It will consume an initialization segment (`ftyp` + fragmented `moov`/`mvex`) and per-segment `moof`/`traf`/`tfhd`/`tfdt`/`trun`/`mdat` structures. HLS `EXT-X-MAP` will bind media fragments to their initialization state. Both container paths will eventually emit the same container-independent Stream/Packet model.
+
+A `.m4s` filename is only a hint. CME must validate fragment boxes and sample data ranges before treating a resource as an fMP4 media segment.
+
 ## Android strategy
 
 Android integration remains separate from these milestones. This repository does not modify the CopyACGN application and does not yet link Android Media3 or the Android NDK.
