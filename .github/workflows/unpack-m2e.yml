@@ -1,0 +1,126 @@
+name: Unpack CME M2-E Sample Description Update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cme-m2e-update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply-and-test:
+    name: Apply M2-E, build, and run tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify update archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2e-update.zip"
+          test -f "$ZIP_PATH"
+          test -f CMakeLists.txt
+          test -f src/mp4_movie.cpp
+          test -f src/mp4_demux.cpp
+          test -f LICENSE
+
+      - name: Safely extract M2-E update payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2e-update.zip"
+          EXTRACT_DIR="$RUNNER_TEMP/cme-m2e-extract"
+          mkdir -p "$EXTRACT_DIR"
+
+          python3 - "$ZIP_PATH" "$EXTRACT_DIR" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import stat
+          import sys
+          import zipfile
+
+          archive_path = Path(sys.argv[1])
+          destination = Path(sys.argv[2]).resolve()
+          max_files = 10
+          max_uncompressed_bytes = 2 * 1024 * 1024
+
+          with zipfile.ZipFile(archive_path, "r") as archive:
+              members = archive.infolist()
+              if not members or len(members) > max_files:
+                  raise SystemExit("ERROR: Empty archive or too many entries.")
+              seen = set()
+              total_size = 0
+              for member in members:
+                  name = member.filename
+                  path = PurePosixPath(name)
+                  mode = member.external_attr >> 16
+                  normalized = path.as_posix().rstrip("/")
+                  if (path.is_absolute() or ".." in path.parts or "\\" in name or
+                          not path.parts or path.parts[0] != "cme-m2e"):
+                      raise SystemExit(f"ERROR: Unsafe or unexpected archive path: {name}")
+                  if ".git" in path.parts or ".github" in path.parts:
+                      raise SystemExit(f"ERROR: Repository metadata/workflows are not accepted: {name}")
+                  if normalized in seen:
+                      raise SystemExit(f"ERROR: Duplicate archive path: {name}")
+                  seen.add(normalized)
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"ERROR: Symlinks are not allowed: {name}")
+                  if stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR):
+                      raise SystemExit(f"ERROR: Special files are not allowed: {name}")
+                  total_size += member.file_size
+                  if total_size > max_uncompressed_bytes:
+                      raise SystemExit("ERROR: Archive expands beyond the 2 MiB limit.")
+              archive.extractall(destination)
+
+          payload = destination / "cme-m2e"
+          required = ["apply_m2e.py", "docs/M2E_SAMPLE_DESCRIPTION_ACCESS.md"]
+          for item in required:
+              if not (payload / item).is_file():
+                  raise SystemExit(f"ERROR: Update archive is missing {item}")
+          PY
+
+      - name: Apply reviewed M2-E source update
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/cme-m2e-extract/cme-m2e/apply_m2e.py"
+          git diff --check
+
+      - name: Configure, build, and test before committing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCME_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Commit M2-E source and documentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_PATH="CopyACGN-Media-Engine-m2e-update.zip"
+          git rm -f --ignore-unmatch "$ZIP_PATH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- CMakeLists.txt README.md \
+            docs/ARCHITECTURE.md docs/ROADMAP.md \
+            docs/M2C_MOVIE_TRACK_METADATA.md docs/M2D_SAMPLE_TABLES_AND_PACKETS.md \
+            docs/M2E_SAMPLE_DESCRIPTION_ACCESS.md \
+            include/cme/cme.h include/cme/mp4_demux.h \
+            src/cme.cpp src/mp4_demux.cpp src/mp4_movie.cpp src/internal/mp4_movie.hpp \
+            tests/test_c_api.c tests/test_version.cpp \
+            tests/test_mp4_demux.cpp tests/test_mp4_demux_c.c
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "No M2-E changes to commit."
+            exit 0
+          fi
+          git commit -m "feat: expose ISO BMFF sample descriptions"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
